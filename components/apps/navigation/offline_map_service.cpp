@@ -61,16 +61,33 @@ struct CoverageBounds
     }
 };
 
+constexpr size_t kTileStoreHeaderBytes = 64;
+constexpr uint16_t kGridRows = 12;
+constexpr uint16_t kGridCols = 12;
+constexpr uint16_t kTilePx = 256;
+constexpr size_t kTileDirectoryEntryBytes = 16;
+constexpr size_t kTileDirectoryEntries = static_cast<size_t>(kGridRows) * kGridCols;
+constexpr size_t kTileDirectoryBytes = kTileDirectoryEntries * kTileDirectoryEntryBytes;
+constexpr size_t kTilePayloadBytes = (static_cast<size_t>(kTilePx) * kTilePx) / 8u;
+constexpr size_t kImplicitTilePayloadBaseOffset = kTileStoreHeaderBytes + kTileDirectoryBytes;
+
 struct OverlayPoint
 {
     float x;
     float y;
 };
 
-struct OverlaySegment
+struct TileLookup
 {
-    OverlayPoint start;
-    OverlayPoint end;
+    uint16_t row = 0;
+    uint16_t col = 0;
+    uint16_t tile_id = 0;
+};
+
+struct TilePayloadRegion
+{
+    size_t payload_offset = 0;
+    size_t payload_size = 0;
 };
 
 std::string normalizeDirectoryPath(std::string path)
@@ -189,62 +206,6 @@ void setOverlayPixel(const uint16_t width_px,
         (*payload)[byte_index] | static_cast<uint8_t>(1u << (x % 8)));
 }
 
-void drawOverlayPoint(const uint16_t width_px,
-                      const uint16_t height_px,
-                      std::vector<uint8_t> *payload,
-                      const int x,
-                      const int y,
-                      const int thickness)
-{
-    const int half = thickness / 2;
-
-    for (int dy = -half; dy <= half; ++dy)
-    {
-        for (int dx = -half; dx <= half; ++dx)
-        {
-            setOverlayPixel(width_px, height_px, payload, x + dx, y + dy);
-        }
-    }
-}
-
-void drawOverlayLine(const uint16_t width_px,
-                     const uint16_t height_px,
-                     std::vector<uint8_t> *payload,
-                     int x0,
-                     int y0,
-                     const int x1,
-                     const int y1,
-                     const int thickness)
-{
-    const int dx = std::abs(x1 - x0);
-    const int sx = x0 < x1 ? 1 : -1;
-    const int dy = -std::abs(y1 - y0);
-    const int sy = y0 < y1 ? 1 : -1;
-    int err = dx + dy;
-
-    while (true)
-    {
-        drawOverlayPoint(width_px, height_px, payload, x0, y0, thickness);
-        if (x0 == x1 && y0 == y1)
-        {
-            break;
-        }
-
-        const int err_twice = err * 2;
-        if (err_twice >= dy)
-        {
-            err += dy;
-            x0 += sx;
-        }
-
-        if (err_twice <= dx)
-        {
-            err += dx;
-            y0 += sy;
-        }
-    }
-}
-
 OverlayPoint rotateOverlayPoint(const OverlayPoint &point,
                                 const OverlayPoint &pivot,
                                 const float angle_rad)
@@ -257,16 +218,6 @@ OverlayPoint rotateOverlayPoint(const OverlayPoint &point,
     return OverlayPoint{
         pivot.x + translated_x * cos_angle - translated_y * sin_angle,
         pivot.y + translated_x * sin_angle + translated_y * cos_angle,
-    };
-}
-
-OverlaySegment rotateOverlaySegment(const OverlaySegment &segment,
-                                    const OverlayPoint &pivot,
-                                    const float angle_rad)
-{
-    return OverlaySegment{
-        rotateOverlayPoint(segment.start, pivot, angle_rad),
-        rotateOverlayPoint(segment.end, pivot, angle_rad),
     };
 }
 
@@ -285,6 +236,258 @@ Navigation::OfflineMapViewportResponse buildUnavailableViewportResponse(
 bool isFiniteCoordinate(const double value)
 {
     return std::isfinite(value);
+}
+
+uint32_t readLe32(const uint8_t *bytes)
+{
+    if (bytes == nullptr)
+    {
+        return 0;
+    }
+
+    return static_cast<uint32_t>(bytes[0])
+        | (static_cast<uint32_t>(bytes[1]) << 8)
+        | (static_cast<uint32_t>(bytes[2]) << 16)
+        | (static_cast<uint32_t>(bytes[3]) << 24);
+}
+
+bool readBinaryRegion(std::FILE *file,
+                      const size_t offset,
+                      void *buffer,
+                      const size_t length)
+{
+    if (file == nullptr || buffer == nullptr)
+    {
+        return false;
+    }
+
+    if (std::fseek(file, static_cast<long>(offset), SEEK_SET) != 0)
+    {
+        return false;
+    }
+
+    return std::fread(buffer, 1, length, file) == length;
+}
+
+bool resolveTileLookup(const CoverageBounds &coverage_bounds,
+                       const double latitude,
+                       const double longitude,
+                       TileLookup *lookup)
+{
+    if (lookup == nullptr || !coverage_bounds.contains(latitude, longitude))
+    {
+        return false;
+    }
+
+    const double lat_step = (coverage_bounds.north - coverage_bounds.south)
+        / static_cast<double>(kGridRows);
+    const double lon_step = (coverage_bounds.east - coverage_bounds.west)
+        / static_cast<double>(kGridCols);
+    const int row = static_cast<int>(std::floor((coverage_bounds.north - latitude) / lat_step));
+    const int col = static_cast<int>(std::floor((longitude - coverage_bounds.west) / lon_step));
+
+    if (row < 0
+        || row >= static_cast<int>(kGridRows)
+        || col < 0
+        || col >= static_cast<int>(kGridCols))
+    {
+        return false;
+    }
+
+    lookup->row = static_cast<uint16_t>(row);
+    lookup->col = static_cast<uint16_t>(col);
+    lookup->tile_id = static_cast<uint16_t>(row * static_cast<int>(kGridCols) + col);
+    return true;
+}
+
+bool resolveTilePayloadRegion(const std::string &tile_store_path,
+                              const uint16_t tile_id,
+                              TilePayloadRegion *region)
+{
+    size_t file_size = 0;
+    std::FILE *file = nullptr;
+    uint8_t entry[kTileDirectoryEntryBytes] = {};
+
+    if (region == nullptr
+        || tile_id >= kTileDirectoryEntries
+        || !isRegularFile(tile_store_path, &file_size)
+        || file_size < kImplicitTilePayloadBaseOffset)
+    {
+        return false;
+    }
+
+    file = std::fopen(tile_store_path.c_str(), "rb");
+    if (file == nullptr)
+    {
+        return false;
+    }
+
+    const size_t entry_offset = kTileStoreHeaderBytes
+        + (static_cast<size_t>(tile_id) * kTileDirectoryEntryBytes);
+    const bool read_ok = readBinaryRegion(file, entry_offset, entry, sizeof(entry));
+    (void)std::fclose(file);
+    if (!read_ok)
+    {
+        return false;
+    }
+
+    const size_t explicit_offset = static_cast<size_t>(readLe32(entry));
+    const size_t explicit_size = static_cast<size_t>(readLe32(entry + 4));
+    if (explicit_offset != 0u || explicit_size != 0u)
+    {
+        if (explicit_offset < kImplicitTilePayloadBaseOffset
+            || explicit_size != kTilePayloadBytes
+            || explicit_offset > file_size
+            || explicit_size > (file_size - explicit_offset))
+        {
+            return false;
+        }
+
+        region->payload_offset = explicit_offset;
+        region->payload_size = explicit_size;
+        return true;
+    }
+
+    const size_t implicit_offset = kImplicitTilePayloadBaseOffset
+        + (static_cast<size_t>(tile_id) * kTilePayloadBytes);
+    if (implicit_offset > file_size || kTilePayloadBytes > (file_size - implicit_offset))
+    {
+        return false;
+    }
+
+    region->payload_offset = implicit_offset;
+    region->payload_size = kTilePayloadBytes;
+    return true;
+}
+
+bool loadTilePayload(const std::string &tile_store_path,
+                     const uint16_t tile_id,
+                     std::vector<uint8_t> *payload)
+{
+    TilePayloadRegion region;
+    std::FILE *file = nullptr;
+
+    if (payload == nullptr || !resolveTilePayloadRegion(tile_store_path, tile_id, &region))
+    {
+        return false;
+    }
+
+    file = std::fopen(tile_store_path.c_str(), "rb");
+    if (file == nullptr)
+    {
+        return false;
+    }
+
+    payload->assign(region.payload_size, 0u);
+    const bool read_ok = readBinaryRegion(file,
+                                          region.payload_offset,
+                                          payload->data(),
+                                          region.payload_size);
+    (void)std::fclose(file);
+
+    if (!read_ok)
+    {
+        payload->clear();
+        return false;
+    }
+
+    return true;
+}
+
+bool readTilePixel(const std::vector<uint8_t> &tile_payload,
+                   const int x,
+                   const int y)
+{
+    if (x < 0 || y < 0 || x >= static_cast<int>(kTilePx) || y >= static_cast<int>(kTilePx))
+    {
+        return false;
+    }
+
+    const size_t row_bytes = computeOverlayRowBytes(kTilePx);
+    const size_t byte_index = static_cast<size_t>(y) * row_bytes
+        + static_cast<size_t>(x / 8);
+    if (byte_index >= tile_payload.size())
+    {
+        return false;
+    }
+
+    return (tile_payload[byte_index] & static_cast<uint8_t>(1u << (x % 8))) != 0;
+}
+
+bool buildPackageBackedRoadOverlay(const std::string &tile_store_path,
+                                   const CoverageBounds &coverage_bounds,
+                                   const Navigation::OfflineMapViewportRequest &request,
+                                   const Navigation::OfflineMapOrientationMode orientation_mode,
+                                   std::vector<uint8_t> *payload)
+{
+    TileLookup lookup;
+    std::vector<uint8_t> tile_payload;
+
+    if (payload == nullptr
+        || request.viewport_width_px == 0
+        || request.viewport_height_px == 0
+        || !resolveTileLookup(coverage_bounds,
+                              request.center_lat_wgs84,
+                              request.center_lon_wgs84,
+                              &lookup)
+        || !loadTilePayload(tile_store_path, lookup.tile_id, &tile_payload)
+        || tile_payload.size() != kTilePayloadBytes)
+    {
+        return false;
+    }
+
+    const size_t row_bytes = computeOverlayRowBytes(request.viewport_width_px);
+    payload->assign(row_bytes * request.viewport_height_px, 0u);
+    if (payload->empty())
+    {
+        return false;
+    }
+
+    const float width = static_cast<float>(request.viewport_width_px);
+    const float height = static_cast<float>(request.viewport_height_px);
+    const OverlayPoint pivot = {width * 0.5f, height * 0.5f};
+    const float inverse_rotation_rad = orientation_mode == Navigation::OfflineMapOrientationMode::HEADING_UP
+        ? request.heading_deg * (kPi / 180.0f)
+        : 0.0f;
+
+    for (uint16_t y = 0; y < request.viewport_height_px; ++y)
+    {
+        for (uint16_t x = 0; x < request.viewport_width_px; ++x)
+        {
+            OverlayPoint sample_point = {
+                static_cast<float>(x) + 0.5f,
+                static_cast<float>(y) + 0.5f,
+            };
+
+            if (orientation_mode == Navigation::OfflineMapOrientationMode::HEADING_UP)
+            {
+                sample_point = rotateOverlayPoint(sample_point, pivot, inverse_rotation_rad);
+            }
+
+            const int tile_x = static_cast<int>(
+                std::floor((sample_point.x * static_cast<float>(kTilePx)) / width));
+            const int tile_y = static_cast<int>(
+                std::floor((sample_point.y * static_cast<float>(kTilePx)) / height));
+
+            if (readTilePixel(tile_payload, tile_x, tile_y))
+            {
+                setOverlayPixel(request.viewport_width_px,
+                                request.viewport_height_px,
+                                payload,
+                                x,
+                                y);
+            }
+        }
+    }
+
+    return true;
+}
+
+bool payloadHasVisibleRoads(const std::vector<uint8_t> &payload)
+{
+    return std::any_of(payload.begin(), payload.end(), [](const uint8_t value) {
+        return value != 0u;
+    });
 }
 
 bool locateJsonValue(const std::string &json, const char *key, size_t *value_pos)
@@ -576,78 +779,6 @@ bool passesBinaryStoreSanity(const std::string &path)
     return read_count == sizeof(buffer);
 }
 
-bool buildSyntheticRoadOverlay(const CoverageBounds &coverage_bounds,
-                               const Navigation::OfflineMapViewportRequest &request,
-                               const Navigation::OfflineMapOrientationMode orientation_mode,
-                               std::vector<uint8_t> *payload)
-{
-    if (payload == nullptr
-        || !coverage_bounds.isValid()
-        || request.viewport_width_px == 0
-        || request.viewport_height_px == 0)
-    {
-        return false;
-    }
-
-    const size_t row_bytes = computeOverlayRowBytes(request.viewport_width_px);
-    payload->assign(row_bytes * request.viewport_height_px, 0u);
-
-    if (payload->empty())
-    {
-        return false;
-    }
-
-    const float width = static_cast<float>(request.viewport_width_px);
-    const float height = static_cast<float>(request.viewport_height_px);
-    const float pivot_x = width * 0.5f;
-    const float pivot_y = height * 0.5f;
-    const float usable_margin = std::max(4.0f, std::min(width, height) * 0.08f);
-    const double lon_span = coverage_bounds.east - coverage_bounds.west;
-    const double lat_span = coverage_bounds.north - coverage_bounds.south;
-    const float normalized_x = static_cast<float>(
-        (request.center_lon_wgs84 - coverage_bounds.west) / lon_span);
-    const float normalized_y = static_cast<float>(
-        (coverage_bounds.north - request.center_lat_wgs84) / lat_span);
-    const float x_bias = (normalized_x - 0.5f) * width * 0.18f;
-    const float y_bias = (normalized_y - 0.5f) * height * 0.18f;
-    const float lane_offset_x = (normalized_y - 0.5f) * width * 0.12f;
-    const float lane_offset_y = (normalized_x - 0.5f) * height * 0.12f;
-    const OverlayPoint pivot = {pivot_x, pivot_y};
-    const float rotation_rad = orientation_mode == Navigation::OfflineMapOrientationMode::HEADING_UP
-        ? -request.heading_deg * (kPi / 180.0f)
-        : 0.0f;
-
-    OverlaySegment segments[] = {
-        {{usable_margin, pivot_y + y_bias}, {width - usable_margin, pivot_y + y_bias}},
-        {{pivot_x + x_bias, usable_margin}, {pivot_x + x_bias, height - usable_margin}},
-        {{usable_margin, height * 0.72f + lane_offset_y},
-         {width * 0.38f + x_bias, height * 0.30f - lane_offset_y}},
-        {{width * 0.62f - x_bias, height * 0.28f + lane_offset_y},
-         {width - usable_margin, usable_margin + lane_offset_y}},
-        {{width * 0.18f + lane_offset_x, height - usable_margin},
-         {width * 0.52f - lane_offset_x, height * 0.62f + y_bias}},
-    };
-
-    for (OverlaySegment &segment : segments)
-    {
-        if (orientation_mode == Navigation::OfflineMapOrientationMode::HEADING_UP)
-        {
-            segment = rotateOverlaySegment(segment, pivot, rotation_rad);
-        }
-
-        drawOverlayLine(request.viewport_width_px,
-                        request.viewport_height_px,
-                        payload,
-                        static_cast<int>(std::lround(segment.start.x)),
-                        static_cast<int>(std::lround(segment.start.y)),
-                        static_cast<int>(std::lround(segment.end.x)),
-                        static_cast<int>(std::lround(segment.end.y)),
-                        3);
-    }
-
-    return true;
-}
-
 const char *toStatusString(const Navigation::OfflineMapPackageStatus status)
 {
     switch (status)
@@ -723,12 +854,14 @@ class OfflineMapService::Impl
         {
             OfflineMapPackageStatus package_status = OfflineMapPackageStatus::PACKAGE_MISSING;
             CoverageBounds coverage_bounds;
+            std::string package_root;
             bool running = false;
 
             {
                 std::lock_guard<std::mutex> lock(mutex_);
                 package_status = package_status_;
                 coverage_bounds = coverage_bounds_;
+                package_root = package_root_;
                 running = running_;
             }
 
@@ -754,24 +887,37 @@ class OfflineMapService::Impl
             response.orientation_mode = request.heading_valid
                 ? OfflineMapOrientationMode::HEADING_UP
                 : OfflineMapOrientationMode::NORTH_UP;
-            response.road_overlay_width_px = request.viewport_width_px;
-            response.road_overlay_height_px = request.viewport_height_px;
 
-            if (buildSyntheticRoadOverlay(coverage_bounds,
-                                          request,
-                                          response.orientation_mode,
-                                          &response.road_overlay_payload))
+            const std::string tile_store_path = joinPath(package_root, kTileStoreFilename);
+            if (!buildPackageBackedRoadOverlay(tile_store_path,
+                                               coverage_bounds,
+                                               request,
+                                               response.orientation_mode,
+                                               &response.road_overlay_payload))
+            {
+                markPackageCorrupt();
+                return buildUnavailableViewportResponse(OfflineMapPackageStatus::PACKAGE_CORRUPT);
+            }
+
+            if (payloadHasVisibleRoads(response.road_overlay_payload))
             {
                 response.road_overlay_state = OfflineMapRoadOverlayState::READY;
+                response.road_overlay_width_px = request.viewport_width_px;
+                response.road_overlay_height_px = request.viewport_height_px;
                 response.road_overlay_format = OfflineMapRoadOverlayFormat::BITMAP_1BPP_VIEW;
             }
             else
             {
-                response.road_overlay_width_px = 0;
-                response.road_overlay_height_px = 0;
+                response.road_overlay_payload.clear();
             }
 
             return response;
+        }
+
+        void markPackageCorrupt() const
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            package_status_ = OfflineMapPackageStatus::PACKAGE_CORRUPT;
         }
 
     private:
@@ -813,7 +959,7 @@ class OfflineMapService::Impl
     private:
         mutable std::mutex mutex_;
         bool running_;
-        OfflineMapPackageStatus package_status_;
+        mutable OfflineMapPackageStatus package_status_;
         CoverageBounds coverage_bounds_;
         std::string package_root_;
 };

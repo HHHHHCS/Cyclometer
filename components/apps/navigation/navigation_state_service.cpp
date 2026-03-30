@@ -68,6 +68,16 @@ bool isPositionValid(const Location::GNSSData &data)
         && !(std::fabs(data.latitude) < 0.000001 && std::fabs(data.longitude) < 0.000001);
 }
 
+bool isMovingFromGnss(const Location::GNSSData &data)
+{
+    return std::isfinite(data.speed_kph) && data.speed_kph >= kMovingSpeedThresholdKph;
+}
+
+bool canUseGnssTrueTrackAsPublicHeading(const Location::GNSSData &data)
+{
+    return isPositionValid(data) && isMovingFromGnss(data) && std::isfinite(data.true_track);
+}
+
 Navigation::NavFixType convertFixType(const Location::NMEA::FixType fix_type)
 {
     switch (fix_type)
@@ -271,9 +281,13 @@ class NavigationStateService::Impl
                     state.clock_valid = true;
                 }
 
-                state.heading_deg = normalizeAngleDeg(static_cast<float>(gnss.true_track));
-                state.heading_valid = state.speed_kph >= kMovingSpeedThresholdKph;
-                state.moving = state.heading_valid;
+                state.moving = isMovingFromGnss(gnss);
+
+                if (canUseGnssTrueTrackAsPublicHeading(gnss))
+                {
+                    state.heading_deg = normalizeAngleDeg(static_cast<float>(gnss.true_track));
+                    state.heading_valid = true;
+                }
             }
 
             if (latest_imu_.has_value())
@@ -286,11 +300,10 @@ class NavigationStateService::Impl
                 state.pressure_pa = imu.pressure_pa;
                 state.pressure_valid = imu.pressure_valid;
 
-                if (imu.yaw_valid)
-                {
-                    state.heading_deg = normalizeAngleDeg(imu.yaw_deg);
-                    state.heading_valid = true;
-                }
+                // During the indoor-first checkpoint, IMU yaw and the current
+                // magnetic/learner seam remain observability-only. Public
+                // heading stays true-north-or-invalid and is not promoted from
+                // attitude-local fields here.
             }
 
             return state;

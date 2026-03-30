@@ -26,8 +26,13 @@ typedef struct ImuRawSample
     int64_t timestamp_us;
     float accel_mps2[3];
     float gyro_dps[3];
+    int16_t mag_raw[3];
     float temperature_c;
     float pressure_pa;
+    uint8_t mag_reachable;
+    uint8_t mag_valid;
+    uint8_t mag_overflow;
+    int8_t mag_status_code;
     uint8_t pressure_valid;
 } ImuRawSample;
 
