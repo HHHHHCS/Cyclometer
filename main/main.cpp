@@ -3,6 +3,7 @@
 #include "location/gnss_monitor.h"
 #include "navigation/offline_map_service.h"
 #include "navigation/navigation_state_service.h"
+#include "power_monitor/power_monitor.h"
 #include "buzzer/buzzer.h"
 #include "power.h"
 #include "ride/odo_trip_service.h"
@@ -54,6 +55,7 @@ bool boardInit()
 
 bool appsInit()
 {
+    Power::PowerMonitor &power_monitor = Power::PowerMonitor::instance();
     Location::GNSSMonitor &gnss_monitor = Location::GNSSMonitor::instance();
     Attitude::ImuMonitor &imu_monitor = Attitude::ImuMonitor::instance();
     Navigation::NavigationStateService &navigation_service =
@@ -62,6 +64,7 @@ bool appsInit()
     Navigation::OfflineMapService &offline_map_service = Navigation::OfflineMapService::instance();
     Hmi::HmiMonitor &hmi_monitor = Hmi::HmiMonitor::instance();
 
+    const bool power_running = power_monitor.isRunning();
     const bool gnss_ready = gnss_monitor.isReady();
     const bool imu_running = imu_monitor.isRunning();
     const bool navigation_running = navigation_service.isRunning();
@@ -70,6 +73,11 @@ bool appsInit()
     const Navigation::OfflineMapPackageStatus offline_map_package_status =
         offline_map_service.getPackageStatus();
     const bool hmi_running = hmi_monitor.isRunning();
+
+    if (!power_running)
+    {
+        PLATFORM_LOGW(kMainLogTag, "Power monitor is not running during startup.");
+    }
 
     if (!gnss_ready)
     {
@@ -127,14 +135,19 @@ bool appsInit()
         PLATFORM_LOGW(kMainLogTag, "HMI monitor is not running during startup.");
     }
 
-    return gnss_ready && imu_running && offline_map_running && navigation_running && odo_trip_running
-        && hmi_running;
+    return power_running && gnss_ready && imu_running && offline_map_running && navigation_running
+        && odo_trip_running && hmi_running;
 }
 
 void runSupervisorLoop()
 {
     while (true)
     {
+        if (!Power::PowerMonitor::instance().isRunning())
+        {
+            PLATFORM_LOGW(kMainLogTag, "Power monitor is not running.");
+        }
+
         if (!Location::GNSSMonitor::instance().isReady())
         {
             PLATFORM_LOGW(kMainLogTag, "GNSS monitor is not ready.");

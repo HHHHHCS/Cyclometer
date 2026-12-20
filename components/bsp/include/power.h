@@ -9,15 +9,15 @@ extern "C" {
 /* New-board power-domain public API: battery voltage via ADC1 oneshot and the
  * charge-status input.
  *
- * Pins come from get_power_attr_by_id() (devices/power/power_cfg.c). The
- * recorded battery pin IO46 has no ADC1/ADC2 channel (ADC1 is GPIO1-10, ADC2
- * is GPIO11-20 on ESP32-S3) and is also a boot strapping pin, so powerInit()
- * reports POWER_ERR_PIN_NOT_ADC instead of pretending to measure a voltage.
- * Reassign battery_adc_pin to an ADC-capable pin such as IO8 (ADC1_CH7) in
- * power_cfg.c. The battery divider ratio is a config field
- * (battery_divider_num / battery_divider_den); it is 0/0 = unset here, so the
- * channel voltage is reported and battery_mv stays invalid until the board
- * divider is filled in. */
+ * Pins come from get_power_attr_by_id() (devices/power/power_cfg.c). ADC_BAT is
+ * wired to IO2 (ADC1_CH1); IO46 has no ADC channel and is not sampled.
+ * powerInit() still
+ * returns POWER_ERR_PIN_NOT_ADC for any configured pin without an ADC channel
+ * (ADC1 is GPIO1-10, ADC2 is GPIO11-20 on ESP32-S3) instead of pretending to
+ * measure a voltage. The battery divider ratio is a config field
+ * (battery_divider_num / battery_divider_den); the board schematic's
+ * R42=100k / R46=10k divider is configured as 11/1, so battery_mv is
+ * channel_mv * 11 when the reading is valid. */
 
 enum PowerStatus
 {

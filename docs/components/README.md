@@ -24,10 +24,11 @@ UiProxy ──> OfflineMapService.evaluateViewport()（地图文件只在该服�
 - `location`：GNSS 串口读取、NMEA 解析和发布。
 - `navigation`：融合为 `NavigationState`，并提供离线地图包发现与视口查询。
 - `ride`：由导航状态累计 ODO/TRIP、移动时间并持久化。
+- `power_monitor`：充电状态管理、电池电压监测与开关机/休眠/唤醒状态机。
 - `hmi`：显示、输入、背光、UI 状态和渲染；只通过 `UiProxy` 订阅业务数据。
 - `utilities`：头文件模板 `Publisher<T>`；`video` 当前为空占位，不参与构建。
 
-参与编译的目录为 `location`、`attitude`、`attitude/ekf`、`navigation`、`ride`、`hmi`、`hmi/screen`、`hmi/input`、`hmi/backlight`、`hmi/ui_proxy`、`hmi/ui/lvgl`。构建依赖为 `platform_abstraction`、`bsp`、`lvgl`、`pthread`。
+参与编译的目录为 `location`、`attitude`、`attitude/ekf`、`navigation`、`ride`、`power_monitor`、`hmi`、`hmi/screen`、`hmi/input`、`hmi/backlight`、`hmi/ui_proxy`、`hmi/ui/lvgl`。构建依赖为 `platform_abstraction`、`bsp`、`lvgl`、`pthread`。
 
 ## 子组件文档
 
@@ -37,6 +38,7 @@ UiProxy ──> OfflineMapService.evaluateViewport()（地图文件只在该服�
 | location | [location.md](location/location.md) | GNSS 读取与 NMEA 解析 |
 | navigation | [navigation.md](navigation/navigation.md) | 导航状态融合与离线地图服务 |
 | ride | [ride.md](ride/ride.md) | ODO/TRIP 累计、计时与持久化 |
+| power_monitor | [power-monitor.md](power_monitor/power-monitor.md) | 充电管理、电压监测与电源状态机 |
 | hmi | [hmi.md](hmi/hmi.md) | 显示、输入、背光、UI 与调度 |
 | utilities | [utilities.md](utilities/utilities.md) | `Publisher<T>` 头文件工具 |
 | video | [video.md](video/video.md) | 空占位目录，当前无实现 |
@@ -61,6 +63,7 @@ auto &gnss = Location::GNSSMonitor::instance();
 auto &imu = Attitude::ImuMonitor::instance();
 auto &nav = Navigation::NavigationStateService::instance();
 auto &ride = Ride::OdoTripService::instance();
+auto &power = Power::PowerMonitor::instance();
 auto &map = Navigation::OfflineMapService::instance();
 auto &hmi = Hmi::HmiMonitor::instance();
 ```

@@ -25,6 +25,7 @@
 
 - 保持清晰分层：`main -> apps -> bsp`
 - 开机自动启动 `GNSS`、`IMU`、`HMI`
+- `PowerMonitor` 统一编排充电状态、电池电压监测与开关机/休眠/唤醒状态机
 - 保持 `GY-91` 的 `SPI` 通信路径稳定
 - 在现有导航状态与骑行指标之上，推进余杭试点区域的离线地图服务与地图包格式
 
@@ -58,7 +59,7 @@
 - `main/`
   - 程序入口和顶层启动流程
 - `components/apps/`
-  - 应用层模块，包括 `attitude`、`location`、`navigation`、`ride`、`hmi` 等
+  - 应用层模块，包括 `attitude`、`location`、`navigation`、`ride`、`power_monitor`、`hmi` 等
 - `components/bsp/`
   - 板级支持包，负责设备、驱动和硬件抽象
 - `components/platform_abstraction/`
@@ -76,6 +77,7 @@
    - `ImuMonitor`
    - `NavigationStateService`
    - `OdoTripService`
+   - `PowerMonitor`
    - `HmiMonitor`
 3. 最后进入 supervisor 循环，持续观察运行状态
 

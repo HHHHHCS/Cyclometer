@@ -53,6 +53,7 @@ extern "C" void xl9555AliveTestRun(void);
 extern "C" void xl9555FunctionalTestRun(void);
 extern "C" void xl9555DisplayTestRun(void);
 extern "C" void gnssBringupTestRun(void);
+extern "C" void powerAdcBringupTestRun(void);
 
 namespace
 {
@@ -1838,15 +1839,12 @@ void runPanelContentTest()
 
 extern "C" void app_main(void)
 {
-    /* Current bring-up diagnostic: GNSS UART capture first, then the cold-boot GPIO12/11 address probe.
-     * The legacy multi-diagnostic menu below is intentionally not entered so
-     * earlier pin scans or I2C driver state cannot contaminate the first
-     * transaction after reset. Remove this early block to use the old menu. */
-    gnssBringupTestRun();
-    xl9555ColdProbeRun();
-    xl9555FunctionalTestRun();
-    xl9555DisplayTestRun();
-    printf("\nAll tests finished; reset the board to run again.\n");
+    /* Current bring-up diagnostic: ADC_BAT is wired to IO2 (ADC1_CH1); the old
+     * IO46 wire is disconnected. Run only the focused power/ADC check so no
+     * earlier pin scan or driver state can contaminate the measurement. The
+     * legacy multi-diagnostic menu below is intentionally not entered. */
+    powerAdcBringupTestRun();
+    printf("\nPower ADC probe finished; reset the board to run again.\n");
     fflush(stdout);
     for (;;)
     {

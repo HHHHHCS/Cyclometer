@@ -47,6 +47,10 @@ be used for other functions"). Take route 1 (best value) or route 2 (keeps full 
 - Rationale for IO1/IO2: plain GPIOs, both ADC1-capable, not strapping pins, not in the SPI0/1 pad
   window IO26-32, not IO33-37. IO1/IO2 are the SDMMC slot-1 default-ish free pair outside the
   reserved windows.
+- **2026-12-20 update:** ADC_BAT was found on IO2 (ADC1_CH1) and is now configured as the battery
+  ADC input, so IO2 is no longer free. IO1 was not electrically connected (ADC1_CH0 read only
+  leakage), so it remains free. A Route 2 rewire must leave IO2 alone and pick another free pin
+  for SD CMD.
 - Avoid IO26-32 (in-package flash/PSRAM SPI0/1 pads, DS p.31) and IO0/IO3/IO45/IO46 (strapping,
   DS §2.3.5). IO45/IO46 also need care: IO46 has no ADC channel (see Related Limits).
 - Then update `components/bsp/devices/include/sdcard/sdcard_cfg.h` (`clk_pin`/`cmd_pin` only) so the
@@ -130,7 +134,8 @@ build, but that mtime check is 未证实.
 ## Related Limits
 
 - IO46 has no ADC channel (ADC1 = GPIO1-10, ADC2 = GPIO11-20; chip DS v2.2 Table 2-8, printed p.24),
-  so a battery divider previously planned on IO46 must move to an ADC1 pin (e.g. IO8 = ADC1_CH7).
+  so the battery divider previously planned on IO46 was moved; the measured signal is on IO2
+  (ADC1_CH1) as of 2026-12-20.
 
 ## Decision
 

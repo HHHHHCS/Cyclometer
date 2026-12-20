@@ -4,6 +4,7 @@ set(src_dirs
         attitude/ekf
         navigation
         ride
+        power_monitor
         hmi
         hmi/screen
         hmi/input
@@ -14,6 +15,7 @@ set(src_dirs
 set(priv_include_dirs
         location/include
         utilities/include
+        power_monitor
         hmi)
 
 set(priv_requires

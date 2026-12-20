@@ -76,15 +76,14 @@ static int powerInitAdc(const int pin)
     if (ret == ADC_ERR_PIN_NOT_ADC || ret == ADC_ERR_INVALID_ARG)
     {
         PLATFORM_LOGE(LOG_TAG,
-                      "Battery ADC pin IO%d has no ADC channel, err=%d. IO46 is outside "
-                      "ADC1 (GPIO1-GPIO10) and ADC2 (GPIO11-GPIO20) and is also a boot/ROM-print "
-                      "strapping pin, so it cannot measure the battery.",
+                      "Battery ADC pin IO%d has no ADC channel, err=%d. ESP32-S3 ADC inputs are "
+                      "GPIO1-GPIO10 (ADC1) and GPIO11-GPIO20 (ADC2).",
                       pin,
                       ret);
         PLATFORM_LOGE(LOG_TAG,
-                      "Move the battery divider to an ADC-capable free pin such as IO8 "
-                      "(ADC1_CH7) and update components/bsp/devices/power/power_cfg.c; keep "
-                      "the divider input below the ~2800 mV 12 dB range.");
+                      "Check the board wiring and battery_adc_pin in "
+                      "components/bsp/devices/power/power_cfg.c; keep the divider input below "
+                      "the ~2800 mV 12 dB range.");
         return POWER_ERR_PIN_NOT_ADC;
     }
     if (ret != ADC_OK)
