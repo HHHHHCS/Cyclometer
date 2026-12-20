@@ -486,7 +486,10 @@ static int st7789PanelRuntimeStart(void)
 
     if (esp_lcd_panel_reset(g_st7789_state.panel_handle) != ESP_OK
         || esp_lcd_panel_init(g_st7789_state.panel_handle) != ESP_OK
-        || esp_lcd_panel_invert_color(g_st7789_state.panel_handle, true) != ESP_OK
+        /* The UI sends paper white as 0xFFFF and ink black as 0x0000.  Keep
+         * panel inversion off so those values appear as a white background
+         * with black ink instead of a negative (black-based) image. */
+        || esp_lcd_panel_invert_color(g_st7789_state.panel_handle, false) != ESP_OK
         || esp_lcd_panel_disp_on_off(g_st7789_state.panel_handle, true) != ESP_OK
         || esp_lcd_panel_swap_xy(g_st7789_state.panel_handle, true) != ESP_OK
         || esp_lcd_panel_mirror(g_st7789_state.panel_handle, true, false) != ESP_OK)

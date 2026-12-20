@@ -145,6 +145,9 @@ MALLOC_CAP_8BIT)`，失败回退 `MALLOC_CAP_8BIT`；`freeBuffer` 使用 `heap_c
 
 ## 显示传输、DMA 完成同步与 SPI 总线
 
+- ST7789 面板保持正常显示极性、关闭硬件反色（`esp_lcd_panel_invert_color(..., false)`）：
+  HMI 的 paper 白是 RGB565 `0xFFFF`、ink 黑是 `0x0000`，面板必须把前者显示为白底、
+  后者显示为黑字/黑块。不要把该调用改成 `true`，否则整屏成为负像（黑底白字）。
 - `esp_lcd_panel_io_tx_color()` / `esp_lcd_panel_draw_bitmap()` 只负责把颜色传输
   入队，函数返回时 DMA 仍可能读取行缓冲。`st7789.c` 在创建 panel IO 后用
   `StaticSemaphore_t` + `xSemaphoreCreateBinaryStatic()` 创建完成信号量，并调用
