@@ -54,7 +54,7 @@
 ## 目录说明
 
 - `docs/`
-  - 按 `components/` 的目录架构维护的组件文档入口，见 [`docs/README.md`](docs/README.md)
+  - 组件文档入口，见 [`docs/README.md`](docs/README.md)；当前 apps 文档位于 [`docs/components/`](docs/components/README.md)
 - `main/`
   - 程序入口和顶层启动流程
 - `components/apps/`
@@ -124,7 +124,7 @@ idf.py -p /dev/ttyACM0 flash
 
 ## 文档
 
-项目文档从 [`docs/README.md`](docs/README.md) 进入。`docs/` 按 `components/` 的目录架构维护：当前先整理 `apps`，入口为 [`docs/apps/README.md`](docs/apps/README.md)；`docs/apps/` 下的目录与 `components/apps/` 同名对应，每一级目录的 `README.md` 都是导航文档，可继续进入子组件文档或对应源码目录。
+项目文档从 [`docs/README.md`](docs/README.md) 进入。当前先整理 `apps`：入口为 [`docs/components/README.md`](docs/components/README.md)，其下按 `components/apps/` 的一级目录建立同名组件目录。每个组件目录使用具名文档（如 `hmi/hmi.md`、`hmi/hmi-screen.md`）描述组件与子组件，并由组件主文档链接到子组件文档和对应源码目录；`include` 目录不单独生成文档。
 
 组件文档说明架构、子组件、基线规则、使用说明、开发方法（既定架构与设计路线）和禁止行为，是开发前的阅读与约束入口。它不替代源码、构建结果和 `WORKLOG.md`；若文档与源码或 `WORKLOG.md` 不一致，以当前源码和 `WORKLOG.md` 为准，并应同步修正文档。
 
