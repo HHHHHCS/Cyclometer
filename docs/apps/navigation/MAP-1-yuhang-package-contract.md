@@ -1,10 +1,12 @@
 # MAP-1 Yuhang Pilot Package Contract (MAP-1C)
 
+> 文档导航：[navigation 组件 README](README.md)。本文是离线地图包的目标契约与格式约束；当前已实现的范围和已知差距见 README。
+
 ## Status
 
-- Docs-only contract for the first Yuhang pilot offline map slice.
-- This document now locks the package location, small-file layout, minimum manifest defaults, capacity budget, one reviewer-checkable lookup example, failure behavior, and the minimal `OfflineMapService -> HMI` handoff boundary needed before runtime implementation begins.
-- Runtime parser code, rendering integration, partition changes, and package-install workflows remain out of scope.
+- MAP-1C 最初是首个余杭试点离线地图切片的 docs-only 契约，锁定了包位置、小文件布局、manifest 最小字段、容量预算、可复核的查找示例、失败行为，以及 `OfflineMapService -> HMI` 的最小交接边界。
+- 当前 `OfflineMapService` 已实现包发现、状态分类、固定 manifest 校验、单瓦片视口叠层与 `evaluateViewport()`；但地标读取、多瓦片拼接、真实地理配准和完整包验收仍未实现，现状见 [navigation README](README.md)。
+- 运行时实现必须保持本契约的固定路径、字段、状态与边界；本契约不包含分区调整、安装/更新流程或异步缓存设计。
 
 ## 1. Purpose and Scope
 

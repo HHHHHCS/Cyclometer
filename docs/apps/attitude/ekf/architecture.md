@@ -1,5 +1,7 @@
 # 姿态 EKF 与惯性导航边界
 
+> 文档导航：[EKF 子组件 README](README.md) · [attitude 组件 README](../README.md)。本文是 EKF 模型、帧约定与验证的详细说明；当前公开接口与基线规则以 README 和源码为准。
+
 ## 职责划分
 
 - `Attitude::ImuMonitor` 只管理姿态相关传感器并编排姿态解算：

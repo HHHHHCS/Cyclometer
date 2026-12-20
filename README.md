@@ -38,7 +38,7 @@
 
 ## 架构约束
 
-请优先遵守仓库根目录 `AGENTS.md` 中的约束。
+请优先遵守组件文档中的基线规则与禁止行为，入口见 [`docs/README.md`](docs/README.md)。
 
 核心架构规则如下：
 
@@ -53,6 +53,8 @@
 
 ## 目录说明
 
+- `docs/`
+  - 按 `components/` 的目录架构维护的组件文档入口，见 [`docs/README.md`](docs/README.md)
 - `main/`
   - 程序入口和顶层启动流程
 - `components/apps/`
@@ -120,13 +122,14 @@ idf.py -p /dev/ttyACM0 flash
 - 为按键流程补充更适合远程验证的低噪声遥测
 - 推进真正的电子纸后端，而不是仅停留在当前单色提交兼容层
 
-## 文档与会话记忆
+## 文档
 
-如果你在继续开发这个仓库，请优先阅读：
+项目文档从 [`docs/README.md`](docs/README.md) 进入。`docs/` 按 `components/` 的目录架构维护：当前先整理 `apps`，入口为 [`docs/apps/README.md`](docs/apps/README.md)；`docs/apps/` 下的目录与 `components/apps/` 同名对应，每一级目录的 `README.md` 都是导航文档，可继续进入子组件文档或对应源码目录。
 
-- `WORKLOG.md`：项目长期记忆与事实记录
-- `AGENTS.md`：当前仓库的工作约束
+组件文档说明架构、子组件、基线规则、使用说明、开发方法（既定架构与设计路线）和禁止行为，是开发前的阅读与约束入口。它不替代源码、构建结果和 `WORKLOG.md`；若文档与源码或 `WORKLOG.md` 不一致，以当前源码和 `WORKLOG.md` 为准，并应同步修正文档。
 
-这两个文件比 README 更接近当前真实开发状态。
+继续开发时还建议阅读：
+
+- [`WORKLOG.md`](WORKLOG.md)：项目长期记忆与事实记录
 
 如果 README 与 `WORKLOG.md` 出现偏差，请优先以 `WORKLOG.md` 为准，并把 README 视为需要继续维护的在途文档。

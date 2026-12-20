@@ -1,5 +1,7 @@
 # HMI 架构（RGB565 黑白高对比 LVGL）
 
+> 文档导航：[HMI 组件 README](README.md)。本文保留 HMI 的分层理由、数据流和扩展约束等详细设计；当前接口、页面名称与基线规则以 README 和源码为准。
+
 ## 旧实现的问题
 
 - `LvglProxy` 自己创建渲染/输入两个线程，并在同一个类里直接调用
@@ -196,10 +198,10 @@ MALLOC_CAP_8BIT)`，失败回退 `MALLOC_CAP_8BIT`；`freeBuffer` 使用 `heap_c
 
 ## 验证
 
+在已导入 ESP-IDF 环境的工程根目录执行：
+
 ```bash
-wsl.exe bash -lc 'source /home/hcs/esp/master/esp-idf/export.sh && \
-  cd /home/hcs/ai_agent/workspace/h_cyclometer_devel/h_cyclometer && \
-  idf.py -B build_hmi_refactor build'
+idf.py -B build_hmi_refactor build
 ```
 
 - 不烧录；`build_hmi_refactor` 与默认 `build` 隔离。
