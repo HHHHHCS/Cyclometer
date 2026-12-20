@@ -2,6 +2,7 @@
 
 #include "gnss/default.h"
 #include "imu/default.h"
+#include "mag/default.h"
 
 #include "sensors.h"
 
@@ -102,6 +103,58 @@ int imu_dev_read_sample(const enum IMUDevID dev_id,
         case IMU_DEV_0:
         {
             return imu_default_read_sample(sample);
+        }
+        default:
+        {
+            return 2;
+        }
+    }
+}
+
+int mag_dev_init(const enum MagDevID dev_id)
+{
+    switch (dev_id)
+    {
+        case MAG_DEV_0:
+        {
+            return mag_default_init();
+        }
+        default:
+        {
+            return 1;
+        }
+    }
+}
+
+void mag_dev_deinit(const enum MagDevID dev_id)
+{
+    switch (dev_id)
+    {
+        case MAG_DEV_0:
+        {
+            mag_default_deinit();
+            return;
+        }
+        default:
+        {
+            return;
+        }
+    }
+}
+
+int mag_dev_read_sample(const enum MagDevID dev_id,
+                        MagRawSample *sample)
+{
+    if (sample == NULL)
+    {
+        return 1;
+    }
+
+    switch (dev_id)
+    {
+        case MAG_DEV_0:
+        {
+            return mag_default_read_sample(sample);
         }
         default:
         {

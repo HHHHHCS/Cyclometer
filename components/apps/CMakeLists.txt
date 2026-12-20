@@ -4,11 +4,17 @@ set(src_dirs
         attitude/ekf
         navigation
         ride
-        hmi)
+        hmi
+        hmi/screen
+        hmi/input
+        hmi/backlight
+        hmi/ui_proxy
+        hmi/ui/lvgl)
 
 set(priv_include_dirs
         location/include
-        utilities/include)
+        utilities/include
+        hmi)
 
 set(priv_requires
         platform_abstraction

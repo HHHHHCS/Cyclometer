@@ -8,6 +8,10 @@ enum
 {
     DEVICE_I2C_PORT_0 = 0,
     DEVICE_I2C_PORT_1 = 1,
+    /* Logical port routed to the software (bit-bang) backend in drv_i2c_sw.c
+     * instead of a hardware I2C controller, e.g. the AK09918 magnetometer on
+     * the new board (SCL = IO9, SDA = IO10). */
+    DEVICE_I2C_PORT_2 = 2,
 };
 
 enum DeviceI2CMode

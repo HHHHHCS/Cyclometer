@@ -2,7 +2,7 @@ dependencies:
   idf:
     source:
       type: idf
-    version: 6.0.0
+    version: 6.0.3
   lvgl/lvgl:
     component_hash: d7c1ac037ae6e85d94897f807d6e7ba0946a83e720074fc95a4f6241da9f9f53
     dependencies: []
@@ -14,4 +14,4 @@ direct_dependencies:
 - lvgl/lvgl
 manifest_hash: 68833978ca93705f726d47f6154c31fc69ed3d96d55c50f2feb6b0cde0eff933
 target: esp32s3
-version: 2.0.0
+version: 3.0.0

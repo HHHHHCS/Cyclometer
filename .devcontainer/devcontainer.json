@@ -1,5 +1,5 @@
 {
-	"name": "ESP-IDF QEMU",
+	"name": "ESP-IDF 6.0.3 (h_cyclometer)",
 	"build": {
 		"dockerfile": "Dockerfile"
 	},
@@ -9,13 +9,26 @@
 				"terminal.integrated.defaultProfile.linux": "bash",
 				"idf.espIdfPath": "/opt/esp/idf",
 				"idf.toolsPath": "/opt/esp",
-				"idf.gitPath": "/usr/bin/git"
+				"idf.gitPath": "/usr/bin/git",
+				"idf.pythonInstallPath": "/opt/esp/python_env/idf6.0_py3.12_env/bin/python",
+				"idf.currentSetup": "/opt/esp/idf",
+				"idf.customExtraVars": {
+					"IDF_TARGET": "esp32s3"
+				},
+				"idf.openOcdConfigs": [
+					"board/esp32s3-builtin.cfg"
+				],
+				"idf.openOcdLaunchArgs": [
+					"-f",
+					"board/esp32s3-builtin.cfg"
+				]
 			},
 			"extensions": [
 				"espressif.esp-idf-extension",
-				"espressif.esp-idf-web"
+				"espressif.esp-idf-web",
+				"ms-vscode.cpptools",
+				"ms-vscode.cmake-tools"
 			]
 		}
-	},
-	"runArgs": ["--privileged"]
+	}
 }

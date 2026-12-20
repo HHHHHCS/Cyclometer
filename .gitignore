@@ -1,4 +1,9 @@
 build/
+build_*/
 sdkconfig
 sdkconfig.old
-/managed_components/
+managed_components/
+
+.codex
+.agents
+.vscode

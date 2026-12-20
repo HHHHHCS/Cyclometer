@@ -155,6 +155,22 @@ int display_dev_submit_mono_region(const enum DisplayDevID dev_id,
     }
 }
 
+int display_dev_set_backlight(const enum DisplayDevID dev_id,
+                              const uint8_t percent)
+{
+    switch (dev_id)
+    {
+        case DISPLAY_DEV_0:
+        {
+            return display_default_set_backlight(percent);
+        }
+        default:
+        {
+            return 2;
+        }
+    }
+}
+
 int display_dev_commit(const enum DisplayDevID dev_id,
                        const enum DisplayRefreshMode refresh_mode)
 {

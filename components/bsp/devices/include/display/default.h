@@ -17,6 +17,7 @@ int display_default_draw_bitmap(uint16_t x_start,
                                 uint16_t x_end,
                                 uint16_t y_end,
                                 const uint16_t *rgb565_data);
+int display_default_set_backlight(uint8_t percent);
 int display_default_submit_mono_region(uint16_t x_start,
                                        uint16_t y_start,
                                        uint16_t x_end,

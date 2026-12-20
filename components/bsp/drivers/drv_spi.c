@@ -130,6 +130,18 @@ static int deviceSPIFindFreeStateIndex(void)
     return -1;
 }
 
+static void deviceSPIReleaseBusIfUnused(struct SPIBusState *bus_state)
+{
+    /* A bus freshly initialized for this attempt has no attached devices, so
+     * release it and allow a later attempt with different pins to
+     * re-initialize the host. */
+    if (bus_state->ref_count == 0)
+    {
+        (void)spi_bus_free(deviceSPIToNativeHost(bus_state->host_id));
+        bus_state->initialized = 0;
+    }
+}
+
 int device_spi_init(const struct SPIAttribute *attr)
 {
     int ret_code = 0;
@@ -221,6 +233,7 @@ int device_spi_init(const struct SPIAttribute *attr)
     if (state_index < 0)
     {
         PLATFORM_LOGE(LOG_TAG, "No free SPI device slots.");
+        deviceSPIReleaseBusIfUnused(bus_state);
         ret_code = 6;
         goto unlock;
     }
@@ -246,6 +259,7 @@ int device_spi_init(const struct SPIAttribute *attr)
                       "Failed to add SPI device host=%d cs=%d.",
                       attr->bus_cfg.host_id,
                       attr->dev_cfg.cs_pin);
+        deviceSPIReleaseBusIfUnused(bus_state);
         ret_code = 7;
         goto unlock;
     }

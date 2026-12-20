@@ -1,6 +1,7 @@
 #include "location/gnss_monitor.h"
 
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <condition_variable>
 #include <list>
@@ -8,6 +9,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -22,6 +24,167 @@ namespace
 constexpr char kGnssMonitorLogTag[] = "gnss_mon";
 constexpr auto kReaderIdleSleep = std::chrono::milliseconds(2);
 constexpr size_t kRawBufferMaxBytes = 2048;
+/* Periodic status line cadence: fast enough to see the module come alive,
+ * slow enough that the serial log stays readable. */
+constexpr auto kStatusLogInterval = std::chrono::seconds(2);
+/* A fix older than this is reported as "no fix" even if sentences keep
+ * arriving (the module streams NMEA without a valid position). */
+constexpr auto kFixFreshnessWindow = std::chrono::seconds(5);
+constexpr size_t kStatusSentenceMaxChars = 96;
+/* A module that is absent, unpowered or miswired never sends a sentence. Keep
+ * the periodic reminder, but make a persistent absence low-noise: the first
+ * kNoDataWarnBurstLines lines stay on the normal cadence, then the interval
+ * stretches so a manual serial log stays readable. */
+constexpr uint32_t kNoDataWarnBurstLines = 3;
+constexpr auto kNoDataWarnRepeatInterval = std::chrono::seconds(30);
+const char *fixTypeToString(const Location::NMEA::FixType fix_type)
+{
+    switch (fix_type)
+    {
+        case Location::NMEA::FixType::FIX_2D:
+        {
+            return "2D";
+        }
+        case Location::NMEA::FixType::FIX_3D:
+        {
+            return "3D";
+        }
+        case Location::NMEA::FixType::NO_FIX:
+        {
+            return "NO_FIX";
+        }
+        case Location::NMEA::FixType::UNKNOWN:
+        default:
+        {
+            return "UNKNOWN";
+        }
+    }
+}
+
+enum class SatelliteField
+{
+    NONE = 0,
+    IN_USE,
+    IN_VIEW,
+};
+
+/* Satellite count carried by one raw sentence, extracted locally so the shared
+ * parser and the GNSSData contract stay untouched: GGA field 7 is the number
+ * of satellites in use, GSV field 3 the number in view. */
+/* Minimal mirror of the shared parser's checksum rule (NMEAParser::
+ * validateChecksum is protected and cannot be reused here): a sentence is only
+ * scanned when it carries the `*` + 2 hex digit trailer with a matching XOR
+ * checksum. A corrupt sentence therefore cannot move the satellite counters
+ * while the `parsed` counter stays put. */
+bool hasValidNmeaChecksum(const std::string &sentence)
+{
+    const size_t dollar_pos = sentence.find('$');
+    if (dollar_pos == std::string::npos)
+    {
+        return false;
+    }
+
+    const size_t asterisk_pos = sentence.find('*', dollar_pos + 1U);
+    if (asterisk_pos == std::string::npos || (asterisk_pos + 2U) >= sentence.size())
+    {
+        return false;
+    }
+
+    uint8_t checksum = 0;
+    for (size_t index = dollar_pos + 1U; index < asterisk_pos; ++index)
+    {
+        checksum ^= static_cast<uint8_t>(sentence[index]);
+    }
+
+    unsigned int expected = 0;
+    const std::string_view hex(sentence.data() + asterisk_pos + 1U, 2U);
+    const auto result = std::from_chars(hex.data(), hex.data() + hex.size(), expected, 16);
+
+    return result.ec == std::errc()
+        && result.ptr == hex.data() + hex.size()
+        && static_cast<uint8_t>(expected) == checksum;
+}
+
+SatelliteField extractSatelliteField(const std::string &sentence, int *value)
+{
+    if (value == nullptr)
+    {
+        return SatelliteField::NONE;
+    }
+
+    const size_t dollar_pos = sentence.find('$');
+    if (dollar_pos == std::string::npos || (dollar_pos + 6U) > sentence.size())
+    {
+        return SatelliteField::NONE;
+    }
+
+    if (!hasValidNmeaChecksum(sentence))
+    {
+        return SatelliteField::NONE;
+    }
+
+    /* Fields end at the checksum trailer: parsing must never run into the
+     * `*hh` suffix or any trailing bytes. */
+    const size_t payload_end = sentence.find('*', dollar_pos + 1U);
+
+    const std::string sentence_type = sentence.substr(dollar_pos + 3U, 3U);
+    size_t target_index = 0;
+    SatelliteField field = SatelliteField::NONE;
+
+    if (sentence_type == "GGA")
+    {
+        target_index = 6U;
+        field = SatelliteField::IN_USE;
+    }
+    else if (sentence_type == "GSV")
+    {
+        target_index = 2U;
+        field = SatelliteField::IN_VIEW;
+    }
+    else
+    {
+        return SatelliteField::NONE;
+    }
+
+    size_t pos = sentence.find(',', dollar_pos);
+    if (pos == std::string::npos)
+    {
+        return SatelliteField::NONE;
+    }
+    ++pos;
+
+    for (size_t index = 0; ; ++index)
+    {
+        const size_t end = sentence.find(',', pos);
+        const size_t field_end =
+            (end == std::string::npos || end > payload_end) ? payload_end : end;
+
+        if (index == target_index)
+        {
+            const std::string text = sentence.substr(pos, field_end - pos);
+            int parsed = 0;
+            const auto result = std::from_chars(text.data(),
+                                                text.data() + text.size(),
+                                                parsed);
+            if (result.ec != std::errc() || text.empty())
+            {
+                return SatelliteField::NONE;
+            }
+
+            *value = parsed;
+            return field;
+        }
+
+        if (end == std::string::npos || end >= payload_end)
+        {
+            break;
+        }
+
+        pos = end + 1U;
+    }
+
+    return SatelliteField::NONE;
+}
 }
 
 namespace Location
@@ -225,28 +388,34 @@ class GNSSMonitor::Impl
                         if (read_size <= 0)
                         {
                             std::this_thread::sleep_for(kReaderIdleSleep);
-                            continue;
                         }
-
+                        else
                         {
-                            std::lock_guard<std::mutex> lock(raw_nmea_mutex_);
-                            raw_nmea_.push_back(one_char);
-
-                            if (raw_nmea_.size() > kRawBufferMaxBytes)
                             {
-                                const size_t last_start_pos = raw_nmea_.rfind('$');
-                                if (last_start_pos == std::string::npos)
+                                std::lock_guard<std::mutex> lock(raw_nmea_mutex_);
+                                raw_nmea_.push_back(one_char);
+
+                                if (one_char == '\n')
                                 {
-                                    raw_nmea_.clear();
+                                    sentences_received_.fetch_add(1, std::memory_order_relaxed);
                                 }
-                                else if (last_start_pos > 0)
+
+                                if (raw_nmea_.size() > kRawBufferMaxBytes)
                                 {
-                                    raw_nmea_.erase(0, last_start_pos);
+                                    const size_t last_start_pos = raw_nmea_.rfind('$');
+                                    if (last_start_pos == std::string::npos)
+                                    {
+                                        raw_nmea_.clear();
+                                    }
+                                    else if (last_start_pos > 0)
+                                    {
+                                        raw_nmea_.erase(0, last_start_pos);
+                                    }
                                 }
                             }
-                        }
 
-                        parse_condition_.notify_one();
+                            parse_condition_.notify_one();
+                        }
                     }
                 }
 
@@ -255,9 +424,15 @@ class GNSSMonitor::Impl
                     while (!stop_flag_.load(std::memory_order_acquire))
                     {
                         std::unique_lock<std::mutex> lock(raw_nmea_mutex_);
-                        parse_condition_.wait(lock, [this]() {
-                            return stop_flag_.load(std::memory_order_relaxed) || hasCompleteSentenceLocked();
-                        });
+                        /* The timeout doubles as the status-line tick so the
+                         * periodic print also happens when the module stays
+                         * silent (no complete sentence to wait for). */
+                        (void)parse_condition_.wait_for(lock,
+                                                        kStatusLogInterval,
+                                                        [this]() {
+                                                            return stop_flag_.load(std::memory_order_relaxed)
+                                                                || hasCompleteSentenceLocked();
+                                                        });
 
                         if (stop_flag_.load(std::memory_order_acquire))
                         {
@@ -267,33 +442,166 @@ class GNSSMonitor::Impl
                         std::optional<std::string> sentence = popSentenceLocked();
                         lock.unlock();
 
-                        if (!sentence.has_value() || !data_parser_)
+                        if (sentence.has_value())
                         {
-                            continue;
+                            handleSentence(sentence.value());
                         }
 
-                        PLATFORM_LOGD(kGnssMonitorLogTag, "Parse NMEA: %s", sentence->c_str());
-                        if (!data_parser_->parse(sentence.value()))
-                        {
-                            continue;
-                        }
-
-                        const std::optional<GNSSData> data = data_parser_->takeData();
-                        if (!data.has_value() || !data_callback_)
-                        {
-                            continue;
-                        }
-
-                        data_callback_(data.value());
-                        PLATFORM_LOGI(kGnssMonitorLogTag,
-                                      "GNSS data ts[%lld] lat[%f] lon[%f] alt[%f] spd[%f] trk[%f]",
-                                      static_cast<long long>(std::chrono::system_clock::to_time_t(data->timestamp)),
-                                      data->latitude,
-                                      data->longitude,
-                                      data->altitude_m,
-                                      data->speed_kph,
-                                      data->true_track);
+                        logStatusIfDue();
                     }
+                }
+
+                /* Feed one raw sentence to the parser and record the
+                 * diagnostics the periodic status line needs. */
+                void handleSentence(const std::string &sentence)
+                {
+                    rememberLastSentence(sentence);
+
+                    int satellites = 0;
+                    switch (extractSatelliteField(sentence, &satellites))
+                    {
+                        case SatelliteField::IN_USE:
+                        {
+                            satellites_in_use_ = satellites;
+                            break;
+                        }
+                        case SatelliteField::IN_VIEW:
+                        {
+                            satellites_in_view_ = satellites;
+                            break;
+                        }
+                        case SatelliteField::NONE:
+                        default:
+                        {
+                            break;
+                        }
+                    }
+
+                    if (!data_parser_)
+                    {
+                        return;
+                    }
+
+                    PLATFORM_LOGD(kGnssMonitorLogTag, "Parse NMEA: %s", sentence.c_str());
+                    if (!data_parser_->parse(sentence))
+                    {
+                        return;
+                    }
+                    ++sentences_parsed_ok_;
+
+                    const std::optional<GNSSData> data = data_parser_->takeData();
+                    if (!data.has_value() || !data_callback_)
+                    {
+                        return;
+                    }
+
+                    data_callback_(data.value());
+                    last_fix_ = data.value();
+                    have_fix_ = true;
+                    last_fix_time_ = std::chrono::steady_clock::now();
+                    PLATFORM_LOGI(kGnssMonitorLogTag,
+                                  "GNSS data ts[%lld] lat[%f] lon[%f] alt[%f] spd[%f] trk[%f]",
+                                  static_cast<long long>(std::chrono::system_clock::to_time_t(data->timestamp)),
+                                  data->latitude,
+                                  data->longitude,
+                                  data->altitude_m,
+                                  data->speed_kph,
+                                  data->true_track);
+                }
+
+                void rememberLastSentence(const std::string &sentence)
+                {
+                    const size_t end = sentence.find_first_of("\r\n");
+                    last_sentence_ = sentence.substr(0, (end == std::string::npos)
+                                                            ? sentence.size()
+                                                            : end);
+
+                    if (last_sentence_.size() > kStatusSentenceMaxChars)
+                    {
+                        last_sentence_.resize(kStatusSentenceMaxChars);
+                    }
+                }
+
+                /* One status line every kStatusLogInterval that works with and
+                 * without a fix: sentence counters prove the module is talking,
+                 * and the fix block reports either the current position or an
+                 * explicit no-data / no-fix indication. */
+                void logStatusIfDue()
+                {
+                    const auto now = std::chrono::steady_clock::now();
+
+                    const uint32_t sentences_received =
+                        sentences_received_.load(std::memory_order_relaxed);
+
+                    /* A silent module keeps its periodic signal, but once the
+                     * absence is clearly persistent the reminder slows down
+                     * instead of filling a hand-read serial log. */
+                    const bool no_data = (sentences_received == 0U);
+                    const auto interval =
+                        (no_data && no_data_status_logs_ >= kNoDataWarnBurstLines)
+                            ? kNoDataWarnRepeatInterval
+                            : kStatusLogInterval;
+
+                    if (have_last_status_log_ && (now - last_status_log_) < interval)
+                    {
+                        return;
+                    }
+                    have_last_status_log_ = true;
+                    last_status_log_ = now;
+
+                    if (no_data)
+                    {
+                        ++no_data_status_logs_;
+                        int cfg_tx_pin = -1;
+                        int cfg_rx_pin = -1;
+                        gnss_dev_get_uart_pins(&cfg_tx_pin, &cfg_rx_pin);
+                        PLATFORM_LOGW(kGnssMonitorLogTag,
+                                      "GNSS status: no data - 0 sentences on UART; check module power, TX/RX wiring (TX=IO%d RX=IO%d) and baud rate.",
+                                      cfg_tx_pin,
+                                      cfg_rx_pin);
+                        return;
+                    }
+                    no_data_status_logs_ = 0;
+
+                    /* Only a 2D/3D fix prints position fields: a data frame
+                     * whose fix type is NO_FIX/UNKNOWN (for example RMC status
+                     * A with GGA quality 0) falls through to the no-fix line
+                     * so latitude/longitude are never printed next to
+                     * fix=NO_FIX. */
+                    const bool fix_fresh = have_fix_
+                        && (last_fix_.fix_type == NMEA::FixType::FIX_2D
+                            || last_fix_.fix_type == NMEA::FixType::FIX_3D)
+                        && ((now - last_fix_time_) <= kFixFreshnessWindow);
+
+                    if (!fix_fresh)
+                    {
+                        const int64_t last_fix_age_ms = have_fix_
+                            ? std::chrono::duration_cast<std::chrono::milliseconds>(now - last_fix_time_).count()
+                            : -1;
+
+                        PLATFORM_LOGW(kGnssMonitorLogTag,
+                                      "GNSS status: sentences=%u parsed=%u sats_use=%d sats_view=%d no_fix=1 last_fix=%s last_fix_age_ms=%lld last=\"%s\"",
+                                      (unsigned)sentences_received,
+                                      (unsigned)sentences_parsed_ok_,
+                                      satellites_in_use_,
+                                      satellites_in_view_,
+                                      fixTypeToString(have_fix_ ? last_fix_.fix_type
+                                                                : NMEA::FixType::NO_FIX),
+                                      (long long)last_fix_age_ms,
+                                      last_sentence_.c_str());
+                        return;
+                    }
+
+                    PLATFORM_LOGI(kGnssMonitorLogTag,
+                                  "GNSS status: sentences=%u parsed=%u fix=%s sats_use=%d sats_view=%d lat=%.6f lon=%.6f spd=%.2f km/h",
+                                  (unsigned)sentences_received,
+                                  (unsigned)sentences_parsed_ok_,
+                                  fixTypeToString(last_fix_.fix_type),
+                                  satellites_in_use_,
+                                  satellites_in_view_,
+                                  last_fix_.latitude,
+                                  last_fix_.longitude,
+                                  last_fix_.speed_kph);
                 }
 
             private:
@@ -303,6 +611,7 @@ class GNSSMonitor::Impl
                 std::atomic_bool stop_flag_;
                 std::atomic_bool running_;
                 bool initialized_;
+                std::atomic<uint32_t> sentences_received_{0};
 
                 std::string raw_nmea_;
                 std::mutex raw_nmea_mutex_;
@@ -310,6 +619,17 @@ class GNSSMonitor::Impl
 
                 std::unique_ptr<GNSSDataParser> data_parser_;
                 DataCallback data_callback_;
+
+                uint32_t sentences_parsed_ok_ = 0;
+                int satellites_in_use_ = -1;
+                int satellites_in_view_ = -1;
+                std::string last_sentence_;
+                GNSSData last_fix_{};
+                bool have_fix_ = false;
+                uint32_t no_data_status_logs_ = 0;
+                std::chrono::steady_clock::time_point last_fix_time_{};
+                bool have_last_status_log_ = false;
+                std::chrono::steady_clock::time_point last_status_log_{};
         };
 
         bool createNewDevice(const uint8_t id)

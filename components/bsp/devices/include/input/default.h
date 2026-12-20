@@ -6,10 +6,6 @@
 extern "C" {
 #endif
 
-#ifndef INPUT_DEFAULT_XL9555_INT_GPIO
-#define INPUT_DEFAULT_XL9555_INT_GPIO (-1)
-#endif
-
 int input_default_init(void);
 void input_default_deinit(void);
 /* Dequeues the next semantic key event already buffered by the worker path. */

@@ -19,6 +19,8 @@ enum InputKeyID
     INPUT_KEY_1,
     INPUT_KEY_2,
     INPUT_KEY_3,
+    INPUT_KEY_4,
+    INPUT_KEY_5,
 };
 
 enum InputKeyEventType

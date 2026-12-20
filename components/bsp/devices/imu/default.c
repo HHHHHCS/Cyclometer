@@ -3,6 +3,8 @@
 #include "imu/default.h"
 
 #include "imu/gy91.h"
+#include "imu/gy91_comm.h"
+#include "imu/icm42688.h"
 #include "imu/imu_cfg.h"
 
 #include "platform_abstraction/platform_log.h"
@@ -11,113 +13,208 @@
 #define LOG_TAG ("imu_default")
 #endif
 
+/* WHO_AM_I lives at bank-0 register 0x75 on both the MPU-9250/MPU-9255 and the
+ * ICM-42688-P, so one bus read is enough to pick the driver for a pin map. */
+enum
+{
+    IMU_WHO_AM_I_REG = 0x75,
+    IMU_WHO_AM_I_MPU9250 = 0x71,
+    IMU_WHO_AM_I_MPU9255 = 0x73,
+    IMU_WHO_AM_I_ICM42688 = 0x47,
+    IMU_PROBE_CODE_WHO_AM_I_READ_FAILED = 5,
+    IMU_PROBE_CODE_WHO_AM_I_UNKNOWN = 6,
+};
+
+enum IMUDriverKind
+{
+    IMU_DRIVER_NONE = 0,
+    IMU_DRIVER_GY91,
+    IMU_DRIVER_ICM42688,
+};
+
 static enum IMUCommConfigID g_active_comm_cfg_id = IMU_COMM_CFG_DEFAULT;
+static enum IMUDriverKind g_active_driver = IMU_DRIVER_NONE;
 static uint8_t g_imu_initialized = 0;
+
+/* Pin maps are probed in fixed order: the custom board first (the active
+ * bring-up PCB), then the primary SPI map, the swapped SPI map, and finally
+ * the I2C fallback. Each entry carries its field-log display name. */
+typedef struct IMUProbeEntry
+{
+    enum IMUCommConfigID cfg_id;
+    const char *name;
+} IMUProbeEntry;
+
+static const IMUProbeEntry g_imu_probe_list[] = {
+    {IMU_COMM_CFG_SPI_CUSTOM_BOARD, "SPI_CUSTOM_BOARD"},
+    {IMU_COMM_CFG_SPI_PRIMARY, "SPI_PRIMARY"},
+    {IMU_COMM_CFG_SPI_SWAPPED, "SPI_SWAPPED"},
+    {IMU_COMM_CFG_I2C, "I2C"},
+};
 
 static const IMUCommConfig *imuDefaultGetActiveCommCfg(void)
 {
     return get_imu_comm_cfg_by_id(g_active_comm_cfg_id);
 }
 
-static const IMUCommConfig *imuDefaultGetSPIProbeCfg(
-    const enum IMUSPIProbePolicyID probe_policy_id,
-    enum IMUCommConfigID *cfg_id)
+/* Reads the shared WHO_AM_I register through the device-agnostic gy91 comm
+ * layer so the pin map can be dispatched to the matching driver. */
+static int imuDefaultReadWhoAmI(const IMUCommConfig *comm_cfg, uint8_t *who_am_i)
 {
-    const enum IMUCommConfigID resolved_cfg_id = get_imu_spi_probe_cfg_id(probe_policy_id);
+    uint8_t dev_addr = 0;
+    int init_ret;
+    int ret;
 
-    if (cfg_id != NULL)
+    if (comm_cfg == NULL || who_am_i == NULL)
     {
-        *cfg_id = resolved_cfg_id;
+        return 1;
     }
 
-    return get_imu_comm_cfg_by_id(resolved_cfg_id);
+    if (comm_cfg->type == IMU_COMM_TYPE_I2C)
+    {
+        dev_addr = comm_cfg->i2c_dev_addr;
+    }
+
+    init_ret = gy91_comm_init(comm_cfg);
+
+    /* Code 2 means the bus was already initialized with a matching config and
+     * this call took its own reference; the deinit below releases exactly it. */
+    if (init_ret != 0 && init_ret != 2)
+    {
+        PLATFORM_LOGE(LOG_TAG, "Failed to init IMU bus for WHO_AM_I probe.");
+        return 2;
+    }
+
+    ret = gy91_comm_read_regs(comm_cfg,
+                              dev_addr,
+                              IMU_WHO_AM_I_REG,
+                              who_am_i,
+                              1);
+    gy91_comm_deinit(comm_cfg);
+
+    return ret != 0 ? 3 : 0;
 }
 
 int imu_default_init(void)
 {
-    int ret = 0;
-    enum IMUCommConfigID primary_cfg_id = IMU_COMM_CFG_MAX;
-    const IMUCommConfig *primary_cfg = imuDefaultGetSPIProbeCfg(
-        IMU_SPI_PROBE_POLICY_PRIMARY,
-        &primary_cfg_id);
+    int ret = 1;
+    const size_t probe_count = sizeof(g_imu_probe_list) / sizeof(g_imu_probe_list[0]);
 
     g_active_comm_cfg_id = IMU_COMM_CFG_DEFAULT;
+    g_active_driver = IMU_DRIVER_NONE;
     g_imu_initialized = 0;
 
-    if (primary_cfg == NULL)
+    for (size_t probe_idx = 0; probe_idx < probe_count; ++probe_idx)
     {
-        PLATFORM_LOGE(LOG_TAG, "Primary IMU SPI probe policy config is null.");
-        return 1;
-    }
+        const enum IMUCommConfigID probe_cfg_id = g_imu_probe_list[probe_idx].cfg_id;
+        const char *probe_name = g_imu_probe_list[probe_idx].name;
+        const IMUCommConfig *probe_cfg = get_imu_comm_cfg_by_id(probe_cfg_id);
 
-    if (primary_cfg->type == IMU_COMM_TYPE_SPI)
-    {
-        PLATFORM_LOGI(LOG_TAG,
-                      "IMU SPI auto-probe order: %s -> %s.",
-                      get_imu_spi_probe_name(IMU_SPI_PROBE_POLICY_PRIMARY),
-                      get_imu_spi_probe_name(IMU_SPI_PROBE_POLICY_SWAPPED_FALLBACK));
-    }
-
-    ret = gy91_init(primary_cfg);
-    if (ret == 0)
-    {
-        g_active_comm_cfg_id = primary_cfg_id;
-        g_imu_initialized = 1;
-        return 0;
-    }
-
-    PLATFORM_LOGW(LOG_TAG,
-                  "IMU probe %s failed, code=%d.",
-                  get_imu_spi_probe_name(IMU_SPI_PROBE_POLICY_PRIMARY),
-                  ret);
-
-    if (primary_cfg->type == IMU_COMM_TYPE_SPI)
-    {
-        enum IMUCommConfigID fallback_cfg_id = IMU_COMM_CFG_MAX;
-        const IMUCommConfig *fallback_cfg = imuDefaultGetSPIProbeCfg(
-            IMU_SPI_PROBE_POLICY_SWAPPED_FALLBACK,
-            &fallback_cfg_id);
-
-        if (fallback_cfg != NULL)
+        if (probe_cfg == NULL)
         {
-            if (fallback_cfg_id == primary_cfg_id)
-            {
-                PLATFORM_LOGE(LOG_TAG,
-                              "IMU SPI fallback probe must differ from the first probe.");
-                return ret;
-            }
-
-            PLATFORM_LOGW(LOG_TAG,
-                          "Trying fallback IMU probe %s after %s failure."
-                          " primary_code=%d.",
-                          get_imu_spi_probe_name(IMU_SPI_PROBE_POLICY_SWAPPED_FALLBACK),
-                          get_imu_spi_probe_name(IMU_SPI_PROBE_POLICY_PRIMARY),
-                          ret);
-            ret = gy91_init(fallback_cfg);
-            if (ret == 0)
-            {
-                g_active_comm_cfg_id = fallback_cfg_id;
-                g_imu_initialized = 1;
-                PLATFORM_LOGW(LOG_TAG,
-                              "Using fallback SPI pin map %s: MOSI=IO%d MISO=IO%d.",
-                              get_imu_spi_probe_name(
-                                  IMU_SPI_PROBE_POLICY_SWAPPED_FALLBACK),
-                              fallback_cfg->spi_attr->bus_cfg.mosi_pin,
-                              fallback_cfg->spi_attr->bus_cfg.miso_pin);
-                return 0;
-            }
-
             PLATFORM_LOGE(LOG_TAG,
-                          "Fallback IMU probe %s failed, code=%d.",
-                          get_imu_spi_probe_name(IMU_SPI_PROBE_POLICY_SWAPPED_FALLBACK),
+                          "IMU probe %s config is unusable.",
+                          probe_name);
+            continue;
+        }
+
+        if (probe_cfg->type == IMU_COMM_TYPE_SPI && probe_cfg->spi_attr != NULL)
+        {
+            PLATFORM_LOGI(LOG_TAG,
+                          "IMU SPI probe %s: SCLK=IO%d MOSI=IO%d MISO=IO%d CS=IO%d.",
+                          probe_name,
+                          probe_cfg->spi_attr->bus_cfg.sclk_pin,
+                          probe_cfg->spi_attr->bus_cfg.mosi_pin,
+                          probe_cfg->spi_attr->bus_cfg.miso_pin,
+                          probe_cfg->spi_attr->dev_cfg.cs_pin);
+        }
+        else if (probe_cfg->type == IMU_COMM_TYPE_I2C && probe_cfg->i2c_attr != NULL)
+        {
+            PLATFORM_LOGI(LOG_TAG,
+                          "IMU I2C probe %s: SDA=IO%d SCL=IO%d ADDR=0x%02X.",
+                          probe_name,
+                          probe_cfg->i2c_attr->port_cfg.sda_pin,
+                          probe_cfg->i2c_attr->port_cfg.scl_pin,
+                          probe_cfg->i2c_dev_addr);
+        }
+        else
+        {
+            PLATFORM_LOGE(LOG_TAG,
+                          "IMU probe %s config is unusable.",
+                          probe_name);
+            continue;
+        }
+
+        uint8_t who_am_i = 0;
+        enum IMUDriverKind probe_driver = IMU_DRIVER_NONE;
+
+        if (imuDefaultReadWhoAmI(probe_cfg, &who_am_i) != 0)
+        {
+            ret = IMU_PROBE_CODE_WHO_AM_I_READ_FAILED;
+        }
+        else if (who_am_i == IMU_WHO_AM_I_MPU9250 || who_am_i == IMU_WHO_AM_I_MPU9255)
+        {
+            probe_driver = IMU_DRIVER_GY91;
+            ret = gy91_init(probe_cfg);
+        }
+        else if (who_am_i == IMU_WHO_AM_I_ICM42688)
+        {
+            probe_driver = IMU_DRIVER_ICM42688;
+            ret = icm42688_init(probe_cfg);
+        }
+        else
+        {
+            PLATFORM_LOGW(LOG_TAG,
+                          "IMU probe %s returned unknown WHO_AM_I=0x%02X.",
+                          probe_name,
+                          who_am_i);
+            ret = IMU_PROBE_CODE_WHO_AM_I_UNKNOWN;
+        }
+
+        if (ret == 0 && probe_driver != IMU_DRIVER_NONE)
+        {
+            g_active_comm_cfg_id = probe_cfg_id;
+            g_active_driver = probe_driver;
+            g_imu_initialized = 1;
+            PLATFORM_LOGI(LOG_TAG, "IMU pin map %s accepted.", probe_name);
+            return 0;
+        }
+
+        /* gy91_init and icm42688_init already release exactly the bus
+         * references they took on every one of their failure paths, so an
+         * extra release here would drop a reference owned by another driver
+         * that shares the bus. */
+        if (probe_cfg->type == IMU_COMM_TYPE_SPI && probe_cfg->spi_attr != NULL)
+        {
+            PLATFORM_LOGW(LOG_TAG,
+                          "IMU probe %s (SCLK=IO%d MOSI=IO%d MISO=IO%d CS=IO%d) failed, code=%d.",
+                          probe_name,
+                          probe_cfg->spi_attr->bus_cfg.sclk_pin,
+                          probe_cfg->spi_attr->bus_cfg.mosi_pin,
+                          probe_cfg->spi_attr->bus_cfg.miso_pin,
+                          probe_cfg->spi_attr->dev_cfg.cs_pin,
+                          ret);
+        }
+        else if (probe_cfg->type == IMU_COMM_TYPE_I2C && probe_cfg->i2c_attr != NULL)
+        {
+            PLATFORM_LOGW(LOG_TAG,
+                          "IMU probe %s (SDA=IO%d SCL=IO%d ADDR=0x%02X) failed, code=%d.",
+                          probe_name,
+                          probe_cfg->i2c_attr->port_cfg.sda_pin,
+                          probe_cfg->i2c_attr->port_cfg.scl_pin,
+                          probe_cfg->i2c_dev_addr,
                           ret);
         }
         else
         {
-            PLATFORM_LOGE(LOG_TAG, "Fallback IMU SPI probe policy config is null.");
+            PLATFORM_LOGW(LOG_TAG,
+                          "IMU probe %s failed, code=%d.",
+                          probe_name,
+                          ret);
         }
     }
 
+    PLATFORM_LOGE(LOG_TAG, "All IMU pin map probes failed.");
     return ret;
 }
 
@@ -128,14 +225,33 @@ void imu_default_deinit(void)
         return;
     }
 
-    gy91_deinit(imuDefaultGetActiveCommCfg());
+    if (g_active_driver == IMU_DRIVER_ICM42688)
+    {
+        icm42688_deinit(imuDefaultGetActiveCommCfg());
+    }
+    else if (g_active_driver == IMU_DRIVER_GY91)
+    {
+        gy91_deinit(imuDefaultGetActiveCommCfg());
+    }
+
     g_imu_initialized = 0;
+    g_active_driver = IMU_DRIVER_NONE;
     g_active_comm_cfg_id = IMU_COMM_CFG_DEFAULT;
 }
 
 int imu_default_read_sample(ImuRawSample *sample)
 {
     if (!g_imu_initialized)
+    {
+        return 1;
+    }
+
+    if (g_active_driver == IMU_DRIVER_ICM42688)
+    {
+        return icm42688_read_sample(imuDefaultGetActiveCommCfg(), sample);
+    }
+
+    if (g_active_driver != IMU_DRIVER_GY91)
     {
         return 1;
     }
