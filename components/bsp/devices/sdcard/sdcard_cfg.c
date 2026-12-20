@@ -5,12 +5,12 @@
 static const SDCardAttribute_t g_sdcard_attr_list[] =
 {
     {
-        .clk_pin = 36,
-        .cmd_pin = 37,
-        .dat0_pin = 40,
-        .dat1_pin = 41,
-        .dat2_pin = 39,
-        .dat3_pin = 38,
+        /* TF card in SPI mode: DO=IO40, DI=IO41, CLK=IO39, CS=IO38.
+         * DI is card data-in (host MOSI); DO is card data-out (host MISO). */
+        .clk_pin = 39,
+        .mosi_pin = 41,
+        .miso_pin = 40,
+        .cs_pin = 38,
     },
 };
 static const size_t g_sdcard_attr_num = sizeof(g_sdcard_attr_list) /

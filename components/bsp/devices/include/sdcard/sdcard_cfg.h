@@ -1,21 +1,20 @@
 #pragma once
 
-/* New-board microSD (SDMMC 4-bit) wiring recorded exactly as given by the
- * user: CLK=IO36, CMD=IO37, DAT3=IO38, DAT2=IO39, DAT0=IO40, DAT1=IO41.
+/* Board microSD/TF wiring: SPI mode, recorded from the user's rewire on
+ * 2026-12-20 (the earlier SDMMC 4-bit CLK=IO36 / CMD=IO37 wiring is gone).
  *
- * HARDWARE CONFLICT (do not treat this wiring as validated): the module
- * datasheet (ESP32-S3-WROOM-1 datasheet v1.8, Table 3-1 note b, p12) states
- * that on Octal-SPI-PSRAM modules (ESP32-S3R8 / ESP32-S3R16V) pins IO35,
- * IO36 and IO37 are connected to the Octal SPI PSRAM and are not available
- * for other uses. This board runs Octal PSRAM, so CLK=IO36 / CMD=IO37
- * cannot work on this module variant. The pins are kept as given because
- * this config describes the board's wiring, not a validated bus. No PSRAM
- * sdkconfig was touched. No SD host/slot id is assigned here: the driver
- * hardcodes it (sdcard.c sets host.slot = SDMMC_HOST_SLOT_1).
+ * The names below are from the card's point of view:
+ *   CLK = IO39  clock from the host
+ *   DI  = IO41  card Data In  <- host MOSI
+ *   DO  = IO40  card Data Out -> host MISO
+ *   CS  = IO38  chip select, active low (card DAT3 in SPI mode)
  *
- * Driver: devices/sdcard/sdcard.c (SDMMC host + 4-bit slot, mounted at
- * "/sdcard") reads these pins through get_sdcard_attr_by_id() and refuses to
- * init while the Octal-PSRAM guard trips. No card-detect pin is known. */
+ * IO38-IO41 are outside the IO33-IO37 in-package Octal PSRAM window, so this
+ * wiring no longer trips the PSRAM pad guard. No card-detect or write-protect
+ * pin is wired.
+ *
+ * Driver: devices/sdcard/sdcard.c (SD SPI host, mounted at "/sdcard") reads
+ * these pins through get_sdcard_attr_by_id(). */
 enum SDCardAttributeID
 {
     SDCARD_ATTR_ID_0,
@@ -26,11 +25,9 @@ enum SDCardAttributeID
 typedef struct SDCardAttribute
 {
     int clk_pin;
-    int cmd_pin;
-    int dat0_pin;
-    int dat1_pin;
-    int dat2_pin;
-    int dat3_pin;
+    int mosi_pin;
+    int miso_pin;
+    int cs_pin;
 } SDCardAttribute_t;
 
 const SDCardAttribute_t *get_sdcard_attr_by_id(enum SDCardAttributeID idx);

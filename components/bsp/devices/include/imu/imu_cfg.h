@@ -34,7 +34,10 @@ enum IMUCommConfigID
     IMU_COMM_CFG_I2C,
     IMU_COMM_CFG_SPI_CUSTOM_BOARD,
     IMU_COMM_CFG_MAX,
-    IMU_COMM_CFG_DEFAULT = IMU_COMM_CFG_SPI_PRIMARY,
+    /* Board communication path: GY-91 is wired for I2C on SDA=IO6/SCL=IO5,
+     * which leaves SPI2 free for the TF card. SPI pin maps remain available
+     * as legacy configurations but are no longer probed by default. */
+    IMU_COMM_CFG_DEFAULT = IMU_COMM_CFG_I2C,
 };
 
 typedef struct I2CAttribute IMUI2CAttribute_t;

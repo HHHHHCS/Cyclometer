@@ -7,11 +7,11 @@ static const IMUI2CAttribute_t g_imu_i2c_attr_list[] = {
         .port_id = DEVICE_I2C_PORT_1,
         .port_cfg = {
             .mode = DEVICE_I2C_MODE_MASTER,
-            .sda_pin = 4,
+            .sda_pin = 6,
             .scl_pin = 5,
             .sda_pullup_en = 1,
             .scl_pullup_en = 1,
-            .clk_speed_hz = 400000,
+            .clk_speed_hz = 100000,
             .clk_flags = 0,
         },
         .rx_buf_size = 0,

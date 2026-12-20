@@ -54,6 +54,8 @@ extern "C" void xl9555FunctionalTestRun(void);
 extern "C" void xl9555DisplayTestRun(void);
 extern "C" void gnssBringupTestRun(void);
 extern "C" void powerAdcBringupTestRun(void);
+extern "C" void sdcardSpiBringupTestRun(void);
+extern "C" void imuI2cBringupTestRun(void);
 
 namespace
 {
@@ -1839,12 +1841,12 @@ void runPanelContentTest()
 
 extern "C" void app_main(void)
 {
-    /* Current bring-up diagnostic: ADC_BAT is wired to IO2 (ADC1_CH1); the old
-     * IO46 wire is disconnected. Run only the focused power/ADC check so no
-     * earlier pin scan or driver state can contaminate the measurement. The
-     * legacy multi-diagnostic menu below is intentionally not entered. */
-    powerAdcBringupTestRun();
-    printf("\nPower ADC probe finished; reset the board to run again.\n");
+    /* Current bring-up diagnostic: GY-91 moved to I2C1 (SDA=IO6, SCL=IO5).
+     * Run only the focused IMU I2C probe; it never initializes or accesses
+     * the TF card. The legacy multi-diagnostic menu below is intentionally
+     * not entered. */
+    imuI2cBringupTestRun();
+    printf("\nGY-91 I2C probe finished; reset the board to run again.\n");
     fflush(stdout);
     for (;;)
     {

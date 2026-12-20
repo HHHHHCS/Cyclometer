@@ -36,9 +36,9 @@ static enum IMUCommConfigID g_active_comm_cfg_id = IMU_COMM_CFG_DEFAULT;
 static enum IMUDriverKind g_active_driver = IMU_DRIVER_NONE;
 static uint8_t g_imu_initialized = 0;
 
-/* Pin maps are probed in fixed order: the custom board first (the active
- * bring-up PCB), then the primary SPI map, the swapped SPI map, and finally
- * the I2C fallback. Each entry carries its field-log display name. */
+/* Board GY-91 communication is I2C (SDA=IO6, SCL=IO5, address 0x68). The
+ * former SPI probes are deliberately not in the default probe list: probing
+ * them would initialize SPI2 and steal the host now owned by the TF card. */
 typedef struct IMUProbeEntry
 {
     enum IMUCommConfigID cfg_id;
@@ -46,9 +46,6 @@ typedef struct IMUProbeEntry
 } IMUProbeEntry;
 
 static const IMUProbeEntry g_imu_probe_list[] = {
-    {IMU_COMM_CFG_SPI_CUSTOM_BOARD, "SPI_CUSTOM_BOARD"},
-    {IMU_COMM_CFG_SPI_PRIMARY, "SPI_PRIMARY"},
-    {IMU_COMM_CFG_SPI_SWAPPED, "SPI_SWAPPED"},
     {IMU_COMM_CFG_I2C, "I2C"},
 };
 

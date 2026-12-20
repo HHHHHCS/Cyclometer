@@ -31,7 +31,8 @@ set(priv_requires
         esp_driver_gpio
         esp_driver_i2c
         esp_driver_spi
-        esp_driver_sdmmc
+        esp_driver_sdspi
+        sdmmc
         fatfs
         nvs_flash
         wear_levelling)

@@ -394,12 +394,9 @@ static int gy91_mag_init(const IMUCommConfig *comm_cfg,
 
     g_gy91_mag_state = (Gy91MagState){0};
 
-    if (comm_cfg->type != IMU_COMM_TYPE_SPI)
-    {
-        g_gy91_mag_state.init_result = 1;
-        return 1;
-    }
-
+    /* The MPU-9250 auxiliary I2C master works regardless of whether the host
+     * reaches the IMU over SPI or over the primary I2C bus, so do not gate
+     * the AK8963 setup on the host bus type. */
     if (gy91_write_reg(comm_cfg,
                        imu_dev_addr,
                        GY91_REG_INT_PIN_CFG,
@@ -493,7 +490,8 @@ static int gy91_mag_init(const IMUCommConfig *comm_cfg,
     g_gy91_mag_state.reachable = 1;
     g_gy91_mag_state.init_result = 0;
     PLATFORM_LOGI(LOG_TAG,
-                  "AK8963 reachable via MPU9250 aux I2C on SPI path.");
+                  "AK8963 reachable via MPU9250 aux I2C (host=%s).",
+                  comm_cfg->type == IMU_COMM_TYPE_I2C ? "I2C" : "SPI");
     return 0;
 }
 
