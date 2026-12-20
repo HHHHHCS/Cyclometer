@@ -30,5 +30,12 @@
 				"ms-vscode.cmake-tools"
 			]
 		}
-	}
+	},
+	"runArgs": [
+		"--device-cgroup-rule=c 166:* rmw",
+		"--device-cgroup-rule=c 188:* rmw",
+		"--device-cgroup-rule=c 189:* rmw",
+		"--volume",
+		"/dev:/dev"
+	]
 }
