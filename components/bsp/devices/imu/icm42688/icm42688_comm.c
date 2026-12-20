@@ -27,6 +27,10 @@ int icm42688_comm_init(const IMUCommConfig *comm_cfg)
             return 2;
         }
 
+        /* Keep direct icm42688_init() callers working too: a shared
+         * SPI/I2C IMU only answers I2C while its interface-select pin is
+         * high and its address strap is at the configured level. */
+        imu_comm_prepare_i2c_straps(comm_cfg);
         return device_i2c_init(comm_cfg->i2c_attr);
     }
 

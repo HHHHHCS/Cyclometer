@@ -27,6 +27,9 @@ int gy91_comm_init(const IMUCommConfig *comm_cfg)
             return 2;
         }
 
+        /* This is also the generic WHO_AM_I probe path, so the board straps
+         * must be active before the first I2C transaction. */
+        imu_comm_prepare_i2c_straps(comm_cfg);
         return device_i2c_init(comm_cfg->i2c_attr);
     }
 

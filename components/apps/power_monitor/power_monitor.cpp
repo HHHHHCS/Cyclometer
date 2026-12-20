@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -15,8 +16,10 @@
 #include <vector>
 
 #include "esp_err.h"
+#include "esp_pthread.h"
 #include "esp_sleep.h"
 
+#include "battery_estimator.hpp"
 #include "charger_manager.hpp"
 #include "fsm.hpp"
 #include "state.hpp"
@@ -31,10 +34,16 @@ namespace
 constexpr char kPowerLogTag[] = "power_monitor";
 constexpr uint8_t kMaxVoltageWindowSamples = 32;
 constexpr uint8_t kMaxDebounceSamples = 20;
-constexpr uint8_t kMaxCriticalConfirmSamples = 20;
+constexpr uint32_t kMinCriticalLowPersistMs = 1000;
+constexpr uint32_t kMaxCriticalLowPersistMs = 600000;
 constexpr uint32_t kMinSampleIntervalMs = 10;
 constexpr uint32_t kSchedulerTickMs = 100;
 constexpr size_t kMaxPendingEvents = 16;
+/* Only this worker gets an explicit stack; the global pthread default stays
+ * at the IDF value. BatteryEstimator/state logging plus C++ STL frames need
+ * more than the 3 KiB default on ESP32-S3. */
+constexpr size_t kPowerWorkerStackSize = 8192;
+constexpr const char *kPowerWorkerThreadName = "power_monitor";
 
 uint64_t steadyNowMs()
 {
@@ -58,30 +67,40 @@ Power::PowerConfig normalizeConfig(Power::PowerConfig config)
         std::max<uint8_t>(1, std::min<uint8_t>(config.charge_debounce_samples, kMaxDebounceSamples));
     config.voltage_filter_samples =
         std::max<uint8_t>(1, std::min<uint8_t>(config.voltage_filter_samples, kMaxVoltageWindowSamples));
-    config.critical_confirm_samples = std::max<uint8_t>(
-        1, std::min<uint8_t>(config.critical_confirm_samples, kMaxCriticalConfirmSamples));
 
-    const bool thresholds_valid =
-        config.battery_critical_mv > 0
-        && config.battery_low_mv > config.battery_critical_mv
-        && config.battery_critical_recovery_mv > config.battery_critical_mv
-        && config.battery_low_recovery_mv > config.battery_low_mv
-        && config.battery_critical_recovery_mv <= config.battery_low_recovery_mv;
-    if (!thresholds_valid)
+    const bool charge_policy_valid =
+        config.battery_critical_percent < config.battery_low_percent
+        && config.battery_low_percent <= 100
+        && config.battery_critical_recovery_percent > config.battery_critical_percent
+        && config.battery_low_recovery_percent > config.battery_low_percent
+        && config.battery_critical_recovery_percent <= config.battery_low_recovery_percent
+        && config.battery_low_recovery_percent <= 100;
+    const bool voltage_window_valid =
+        config.battery_present_min_mv > 0
+        && config.battery_present_max_mv > config.battery_present_min_mv;
+    if (!charge_policy_valid || !voltage_window_valid)
     {
         PLATFORM_LOGW(kPowerLogTag,
-                      "Invalid battery thresholds; falling back to defaults "
-                      "(critical=%d low=%d critical_recovery=%d low_recovery=%d mV).",
-                      defaults.battery_critical_mv,
-                      defaults.battery_low_mv,
-                      defaults.battery_critical_recovery_mv,
-                      defaults.battery_low_recovery_mv);
-        config.battery_critical_mv = defaults.battery_critical_mv;
-        config.battery_low_mv = defaults.battery_low_mv;
-        config.battery_critical_recovery_mv = defaults.battery_critical_recovery_mv;
-        config.battery_low_recovery_mv = defaults.battery_low_recovery_mv;
+                      "Invalid battery charge policy; falling back to defaults "
+                      "(critical=%u%% low=%u%% critical_recovery=%u%% low_recovery=%u%% "
+                      "pack_valid=%d..%d mV).",
+                      static_cast<unsigned int>(defaults.battery_critical_percent),
+                      static_cast<unsigned int>(defaults.battery_low_percent),
+                      static_cast<unsigned int>(defaults.battery_critical_recovery_percent),
+                      static_cast<unsigned int>(defaults.battery_low_recovery_percent),
+                      defaults.battery_present_min_mv,
+                      defaults.battery_present_max_mv);
+        config.battery_critical_percent = defaults.battery_critical_percent;
+        config.battery_low_percent = defaults.battery_low_percent;
+        config.battery_critical_recovery_percent = defaults.battery_critical_recovery_percent;
+        config.battery_low_recovery_percent = defaults.battery_low_recovery_percent;
+        config.battery_present_min_mv = defaults.battery_present_min_mv;
+        config.battery_present_max_mv = defaults.battery_present_max_mv;
     }
 
+    config.critical_low_persist_ms =
+        std::max(kMinCriticalLowPersistMs,
+                 std::min(config.critical_low_persist_ms, kMaxCriticalLowPersistMs));
     config.charge_sample_interval_ms = std::max(config.charge_sample_interval_ms, kMinSampleIntervalMs);
     config.voltage_sample_interval_ms = std::max(config.voltage_sample_interval_ms, kMinSampleIntervalMs);
     return config;
@@ -95,163 +114,6 @@ Power::PowerConfig defaultPowerConfig()
     config.charge_status_active_level = Power::ChargeActiveLevel::UNKNOWN;
     return config;
 }
-
-struct VoltageSnapshot
-{
-    bool valid = false;
-    int raw_mv = 0;
-    int battery_mv = 0;
-    Power::BatteryLevel level = Power::BatteryLevel::UNKNOWN;
-};
-
-/*
- * Sliding-window voltage filter plus hysteresis. Critical is confirmed only
- * after consecutive filtered samples at/below the critical threshold; this
- * prevents a single noisy ADC sample from turning the device off. An invalid
- * sample clears the filter and makes the published level UNKNOWN without
- * erasing the last confirmed level used for recovery hysteresis.
- */
-class VoltageMonitor final
-{
-    public:
-        explicit VoltageMonitor(const Power::PowerConfig& config)
-            : config_(config)
-        {
-            window_.fill(0);
-        }
-
-        VoltageSnapshot update(const bool read_ok, const int battery_mv, const uint64_t /*now_ms*/)
-        {
-            if (!read_ok || battery_mv <= 0)
-            {
-                clearWindow();
-                critical_samples_ = 0;
-                snapshot_ = VoltageSnapshot();
-                return snapshot_;
-            }
-
-            pushSample(battery_mv);
-            const int filtered_mv = static_cast<int>(window_sum_ / window_count_);
-            snapshot_.valid = true;
-            snapshot_.raw_mv = battery_mv;
-            snapshot_.battery_mv = filtered_mv;
-
-            evaluate(filtered_mv);
-            snapshot_.level = confirmed_level_;
-            return snapshot_;
-        }
-
-        const VoltageSnapshot& snapshot() const
-        {
-            return snapshot_;
-        }
-
-    private:
-        void clearWindow()
-        {
-            window_.fill(0);
-            window_count_ = 0;
-            window_head_ = 0;
-            window_sum_ = 0;
-        }
-
-        void pushSample(const int battery_mv)
-        {
-            const uint8_t window_size = config_.voltage_filter_samples;
-            if (window_count_ < window_size)
-            {
-                const uint8_t index =
-                    static_cast<uint8_t>((window_head_ + window_count_) % window_size);
-                window_[index] = battery_mv;
-                window_count_++;
-            }
-            else
-            {
-                window_sum_ -= window_[window_head_];
-                window_[window_head_] = battery_mv;
-                window_head_ = static_cast<uint8_t>((window_head_ + 1) % window_size);
-            }
-            window_sum_ += battery_mv;
-        }
-
-        void evaluate(const int filtered_mv)
-        {
-            const int critical_mv = config_.battery_critical_mv;
-            const int low_mv = config_.battery_low_mv;
-            const int critical_recovery_mv = config_.battery_critical_recovery_mv;
-            const int low_recovery_mv = config_.battery_low_recovery_mv;
-
-            if (confirmed_level_ == Power::BatteryLevel::UNKNOWN)
-            {
-                if (filtered_mv <= critical_mv)
-                {
-                    if (++critical_samples_ >= config_.critical_confirm_samples)
-                    {
-                        confirmed_level_ = Power::BatteryLevel::CRITICAL;
-                        critical_samples_ = 0;
-                    }
-                }
-                else if (filtered_mv <= low_mv)
-                {
-                    confirmed_level_ = Power::BatteryLevel::LOW;
-                    critical_samples_ = 0;
-                }
-                else
-                {
-                    confirmed_level_ = Power::BatteryLevel::NORMAL;
-                    critical_samples_ = 0;
-                }
-                return;
-            }
-
-            if (confirmed_level_ == Power::BatteryLevel::CRITICAL)
-            {
-                if (filtered_mv >= critical_recovery_mv)
-                {
-                    confirmed_level_ = filtered_mv >= low_recovery_mv
-                        ? Power::BatteryLevel::NORMAL
-                        : Power::BatteryLevel::LOW;
-                    critical_samples_ = 0;
-                }
-                return;
-            }
-
-            if (filtered_mv <= critical_mv)
-            {
-                if (++critical_samples_ >= config_.critical_confirm_samples)
-                {
-                    confirmed_level_ = Power::BatteryLevel::CRITICAL;
-                    critical_samples_ = 0;
-                }
-                return;
-            }
-
-            critical_samples_ = 0;
-            if (confirmed_level_ == Power::BatteryLevel::NORMAL)
-            {
-                if (filtered_mv <= low_mv)
-                {
-                    confirmed_level_ = Power::BatteryLevel::LOW;
-                }
-            }
-            else if (confirmed_level_ == Power::BatteryLevel::LOW)
-            {
-                if (filtered_mv >= low_recovery_mv)
-                {
-                    confirmed_level_ = Power::BatteryLevel::NORMAL;
-                }
-            }
-        }
-
-        Power::PowerConfig config_;
-        std::array<int, kMaxVoltageWindowSamples> window_{};
-        uint8_t window_count_ = 0;
-        uint8_t window_head_ = 0;
-        int64_t window_sum_ = 0;
-        Power::BatteryLevel confirmed_level_ = Power::BatteryLevel::UNKNOWN;
-        uint8_t critical_samples_ = 0;
-        VoltageSnapshot snapshot_;
-};
 
 const char* chargeStatusName(const Power::ChargeStatus status)
 {
@@ -293,7 +155,7 @@ class PowerMonitor::Impl final : public StateContext
             : config_(normalizeConfig(requested_config))
             , charger_(ChargerConfig{config_.charge_status_active_level,
                                      config_.charge_debounce_samples})
-            , voltage_(config_)
+            , battery_(config_)
             , fsm_(*this)
             , publisher_(std::make_unique<Publisher<PowerSnapshot>>())
             , running_(false)
@@ -323,12 +185,26 @@ class PowerMonitor::Impl final : public StateContext
             }
 
             PLATFORM_LOGI(kPowerLogTag,
-                          "Power monitor starting: charge=%u ms voltage=%u ms boot_timeout=%u ms light_sleep_wake=%u ms.",
+                          "Power monitor starting: charge=%u ms voltage=%u ms boot_timeout=%u ms light_sleep_wake=%u ms worker_stack=%u.",
                           static_cast<unsigned int>(config_.charge_sample_interval_ms),
                           static_cast<unsigned int>(config_.voltage_sample_interval_ms),
                           static_cast<unsigned int>(config_.boot_timeout_ms),
-                          static_cast<unsigned int>(config_.light_sleep_wake_interval_ms));
+                          static_cast<unsigned int>(config_.light_sleep_wake_interval_ms),
+                          static_cast<unsigned int>(kPowerWorkerStackSize));
 
+            esp_pthread_cfg_t pthread_cfg = esp_pthread_get_default_config();
+            pthread_cfg.stack_size = kPowerWorkerStackSize;
+            pthread_cfg.thread_name = kPowerWorkerThreadName;
+            pthread_cfg.inherit_cfg = false;
+            const esp_err_t pthread_err = esp_pthread_set_cfg(&pthread_cfg);
+            if (pthread_err != ESP_OK)
+            {
+                PLATFORM_LOGE(kPowerLogTag,
+                              "Failed to configure power monitor pthread (stack=%u), err=0x%x.",
+                              static_cast<unsigned int>(kPowerWorkerStackSize),
+                              static_cast<unsigned int>(pthread_err));
+                return;
+            }
             running_.store(true, std::memory_order_release);
             worker_ = std::thread(&Impl::workerLoop, this);
         }
@@ -381,8 +257,9 @@ class PowerMonitor::Impl final : public StateContext
 
         bool isCriticalBattery() const override
         {
-            const VoltageSnapshot& snapshot = voltage_.snapshot();
-            return snapshot.valid && snapshot.level == BatteryLevel::CRITICAL;
+            /* Only a critical low-charge episode that persisted for the
+             * configured time is allowed to drive automatic shutdown. */
+            return battery_.snapshot().auto_shutdown_eligible;
         }
 
         void requestTransition(const PowerState target) override
@@ -431,16 +308,19 @@ class PowerMonitor::Impl final : public StateContext
         PowerSnapshot buildSnapshot(const uint64_t now_ms) const
         {
             const ChargerSnapshot& charger = charger_.snapshot();
-            const VoltageSnapshot& voltage = voltage_.snapshot();
+            const BatterySnapshot& battery = battery_.snapshot();
 
             PowerSnapshot snapshot;
             snapshot.state = fsm_.currentState();
             snapshot.charge_status = charger.valid ? charger.status : ChargeStatus::UNKNOWN;
             snapshot.charge_status_valid = charger.valid;
-            snapshot.battery_level = voltage.valid ? voltage.level : BatteryLevel::UNKNOWN;
-            snapshot.battery_mv = voltage.battery_mv;
-            snapshot.raw_battery_mv = voltage.raw_mv;
-            snapshot.battery_valid = voltage.valid;
+            snapshot.battery_level = battery.valid ? battery.level : BatteryLevel::UNKNOWN;
+            snapshot.battery_mv = battery.filtered_mv;
+            snapshot.raw_battery_mv = battery.raw_mv;
+            snapshot.battery_valid = battery.valid;
+            snapshot.battery_percent = battery.valid ? battery.percent : -1;
+            snapshot.critical_low_elapsed_ms = battery.critical_low_elapsed_ms;
+            snapshot.auto_shutdown_eligible = battery.auto_shutdown_eligible;
             snapshot.timestamp_ms = now_ms;
             snapshot.state_since_ms = state_since_ms_;
             snapshot.state_transitions = fsm_.transitionCount();
@@ -776,29 +656,60 @@ class PowerMonitor::Impl final : public StateContext
                 voltage_read_error_logged_ = false;
             }
 
-            const VoltageSnapshot before = voltage_.snapshot();
-            const VoltageSnapshot after = voltage_.update(read_ok, reading.battery_mv, now_ms);
-            if (after.valid != before.valid || after.level != before.level)
+            const BatterySnapshot before = battery_.snapshot();
+            battery_.update(read_ok, reading.battery_mv, now_ms, isCharging());
+            const BatterySnapshot& after = battery_.snapshot();
+
+            if (before.valid != after.valid
+                || (!after.valid && before.raw_mv == 0 && after.raw_mv != 0))
             {
                 if (after.valid)
                 {
                     PLATFORM_LOGI(kPowerLogTag,
-                                  "Battery level -> %s (filtered=%d mV, raw=%d mV).",
+                                  "Battery detected: charge=%d%% level=%s (filtered=%d mV, raw=%d mV).",
+                                  after.percent,
                                   batteryLevelName(after.level),
-                                  after.battery_mv,
+                                  after.filtered_mv,
                                   after.raw_mv);
                 }
                 else
                 {
-                    PLATFORM_LOGW(kPowerLogTag, "Battery level -> UNKNOWN (voltage unavailable).");
+                    PLATFORM_LOGW(kPowerLogTag,
+                                  "Battery unavailable/out of pack range: level=UNKNOWN raw=%d mV, valid window=%d..%d mV; auto-shutdown inhibited.",
+                                  after.raw_mv,
+                                  config_.battery_present_min_mv,
+                                  config_.battery_present_max_mv);
                 }
+            }
+            else if (after.valid && before.level != after.level)
+            {
+                PLATFORM_LOGI(kPowerLogTag,
+                              "Battery level -> %s (charge=%d%%, filtered=%d mV, raw=%d mV).",
+                              batteryLevelName(after.level),
+                              after.percent,
+                              after.filtered_mv,
+                              after.raw_mv);
+            }
+
+            if (!before.auto_shutdown_eligible && after.auto_shutdown_eligible)
+            {
+                PLATFORM_LOGW(kPowerLogTag,
+                              "Critical low charge persisted %llu ms at %d%%; auto-shutdown eligible.",
+                              static_cast<unsigned long long>(after.critical_low_elapsed_ms),
+                              after.percent);
+            }
+            else if (before.auto_shutdown_eligible && !after.auto_shutdown_eligible
+                     && after.valid && after.level == BatteryLevel::CRITICAL)
+            {
+                PLATFORM_LOGI(kPowerLogTag,
+                              "Critical low-charge persistence reset (charging or charge recovered); auto-shutdown withdrawn.");
             }
             publishSnapshot(now_ms);
         }
 
         PowerConfig config_;
         ChargerManager charger_;
-        VoltageMonitor voltage_;
+        BatteryEstimator battery_;
         Fsm fsm_;
         std::unique_ptr<Publisher<PowerSnapshot>> publisher_;
         std::atomic<bool> running_;

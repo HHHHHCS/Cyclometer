@@ -36,9 +36,11 @@ static enum IMUCommConfigID g_active_comm_cfg_id = IMU_COMM_CFG_DEFAULT;
 static enum IMUDriverKind g_active_driver = IMU_DRIVER_NONE;
 static uint8_t g_imu_initialized = 0;
 
-/* Board GY-91 communication is I2C (SDA=IO6, SCL=IO5, address 0x68). The
- * former SPI probes are deliberately not in the default probe list: probing
- * them would initialize SPI2 and steal the host now owned by the TF card. */
+/* Board GY-91-socket communication is I2C (SDA=IO6, SCL=IO5, address 0x68);
+ * the device fitted there currently answers as an ICM-42688-P (0x47) and is
+ * dispatched by WHO_AM_I. The former SPI probes are deliberately not in the
+ * default probe list: probing them would initialize SPI2 and steal the host
+ * now owned by the TF card. */
 typedef struct IMUProbeEntry
 {
     enum IMUCommConfigID cfg_id;
@@ -173,7 +175,11 @@ int imu_default_init(void)
             g_active_comm_cfg_id = probe_cfg_id;
             g_active_driver = probe_driver;
             g_imu_initialized = 1;
-            PLATFORM_LOGI(LOG_TAG, "IMU pin map %s accepted.", probe_name);
+            PLATFORM_LOGI(LOG_TAG,
+                          "IMU pin map %s accepted, driver=%s.",
+                          probe_name,
+                          probe_driver == IMU_DRIVER_ICM42688 ? "ICM-42688-P"
+                                                               : "GY-91");
             return 0;
         }
 

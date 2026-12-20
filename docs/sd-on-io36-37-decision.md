@@ -51,6 +51,8 @@ be used for other functions"). Take route 1 (best value) or route 2 (keeps full 
   ADC input, so IO2 is no longer free. IO1 was not electrically connected (ADC1_CH0 read only
   leakage), so it remains free. A Route 2 rewire must leave IO2 alone and pick another free pin
   for SD CMD.
+- **2026-12-20 later update:** the user rewired ADC_BAT to **IO1 (ADC1_CH0)**. Firmware
+  `power_cfg.c` now samples IO1; IO2 is free again, while IO1 must stay exclusive to ADC_BAT.
 - Avoid IO26-32 (in-package flash/PSRAM SPI0/1 pads, DS p.31) and IO0/IO3/IO45/IO46 (strapping,
   DS §2.3.5). IO45/IO46 also need care: IO46 has no ADC channel (see Related Limits).
 - Then update `components/bsp/devices/include/sdcard/sdcard_cfg.h` (`clk_pin`/`cmd_pin` only) so the

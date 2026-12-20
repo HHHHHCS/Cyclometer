@@ -10,7 +10,8 @@ extern "C" {
  * charge-status input.
  *
  * Pins come from get_power_attr_by_id() (devices/power/power_cfg.c). ADC_BAT is
- * wired to IO2 (ADC1_CH1); IO46 has no ADC channel and is not sampled.
+ * wired to IO1 (ADC1_CH0); IO46 has no ADC channel and the earlier IO2 wiring
+ * is no longer used or sampled.
  * powerInit() still
  * returns POWER_ERR_PIN_NOT_ADC for any configured pin without an ADC channel
  * (ADC1 is GPIO1-10, ADC2 is GPIO11-20 on ESP32-S3) instead of pretending to

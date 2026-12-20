@@ -7,3 +7,6 @@ managed_components/
 .codex
 .agents
 .vscode
+
+*.log
+*.swp

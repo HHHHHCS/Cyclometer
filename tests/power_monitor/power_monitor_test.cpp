@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "battery_estimator.hpp"
 #include "charger_manager.hpp"
 #include "fsm.hpp"
 #include "state.hpp"
@@ -113,6 +114,201 @@ void testChargerManager()
     CHECK(snapshot.status == ChargeStatus::NOT_CHARGING);
     snapshot = fast.update(true, 0, 30);
     CHECK(snapshot.status == ChargeStatus::NOT_CHARGING);
+}
+
+Power::PowerConfig singleSampleBatteryConfig()
+{
+    Power::PowerConfig config;
+    config.voltage_filter_samples = 1;
+    config.critical_low_persist_ms = 5000;
+    return config;
+}
+
+void testBatteryChargeEstimateAndPackWindow()
+{
+    using Power::BatteryLevel;
+    using Power::BatteryEstimator;
+
+    BatteryEstimator monitor(singleSampleBatteryConfig());
+    monitor.update(true, 4334, 0, false);
+    CHECK(monitor.snapshot().valid);
+    CHECK(monitor.snapshot().percent == 100);
+    CHECK(monitor.snapshot().level == BatteryLevel::NORMAL);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 0);
+
+    /* Low voltage alone is a charge classification, never an immediate
+     * shutdown trigger. */
+    monitor.update(true, 3500, 1000, false);
+    CHECK(monitor.snapshot().valid);
+    CHECK(monitor.snapshot().percent == 5);
+    CHECK(monitor.snapshot().level == BatteryLevel::CRITICAL);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 0);
+
+    /* Below the usable single-cell pack window means battery absent/unknown,
+     * not zero-percent critical charge. */
+    monitor.update(true, 638, 2000, false);
+    CHECK(!monitor.snapshot().valid);
+    CHECK(monitor.snapshot().raw_mv == 638);
+    CHECK(monitor.snapshot().filtered_mv == 0);
+    CHECK(monitor.snapshot().percent == -1);
+    CHECK(monitor.snapshot().level == BatteryLevel::UNKNOWN);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 0);
+
+    monitor.update(true, 2499, 3000, false);
+    CHECK(!monitor.snapshot().valid);
+    CHECK(monitor.snapshot().percent == -1);
+    monitor.update(true, 4501, 4000, false);
+    CHECK(!monitor.snapshot().valid);
+    monitor.update(true, 2500, 5000, false);
+    CHECK(monitor.snapshot().valid);
+    CHECK(monitor.snapshot().percent == 0);
+    CHECK(monitor.snapshot().level == BatteryLevel::CRITICAL);
+    monitor.update(true, 3700, 6000, false);
+    CHECK(monitor.snapshot().percent == 20);
+    CHECK(monitor.snapshot().level == BatteryLevel::LOW);
+    monitor.update(true, 3800, 7000, false);
+    CHECK(monitor.snapshot().percent == 40);
+    CHECK(monitor.snapshot().level == BatteryLevel::NORMAL);
+}
+
+void testCriticalChargePersistence()
+{
+    using Power::BatteryLevel;
+    using Power::BatteryEstimator;
+
+    BatteryEstimator monitor(singleSampleBatteryConfig());
+    monitor.update(true, 4100, 0, false);
+    CHECK(monitor.snapshot().level == BatteryLevel::NORMAL);
+
+    monitor.update(true, 3450, 1000, false);
+    CHECK(monitor.snapshot().level == BatteryLevel::CRITICAL);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 0);
+
+    /* Between the critical threshold and its recovery threshold the critical
+     * episode remains continuous, so the persistence timer keeps running. */
+    monitor.update(true, 3550, 2000, false);
+    CHECK(monitor.snapshot().percent == 8);
+    CHECK(monitor.snapshot().level == BatteryLevel::CRITICAL);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 1000);
+
+    monitor.update(true, 3400, 5999, false);
+    CHECK(monitor.snapshot().level == BatteryLevel::CRITICAL);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 4999);
+
+    monitor.update(true, 3400, 6000, false);
+    CHECK(monitor.snapshot().auto_shutdown_eligible);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 5000);
+
+    monitor.update(true, 3400, 7000, false);
+    CHECK(monitor.snapshot().auto_shutdown_eligible);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 6000);
+
+    /* Recovering above the critical recovery threshold ends the episode and
+     * withdraws shutdown eligibility. */
+    monitor.update(true, 3600, 8000, false);
+    CHECK(monitor.snapshot().percent == 10);
+    CHECK(monitor.snapshot().level == BatteryLevel::LOW);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 0);
+}
+
+void testTransientAndInvalidSamplesDoNotShutdown()
+{
+    using Power::BatteryLevel;
+    using Power::BatteryEstimator;
+
+    BatteryEstimator monitor(singleSampleBatteryConfig());
+    monitor.update(true, 4100, 0, false);
+    monitor.update(true, 3450, 1000, false);
+    CHECK(monitor.snapshot().level == BatteryLevel::CRITICAL);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 0);
+
+    /* A short dip is interrupted by recovery long before the persistence
+     * window expires. */
+    monitor.update(true, 3700, 2000, false);
+    CHECK(monitor.snapshot().level == BatteryLevel::LOW);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 0);
+
+    monitor.update(true, 3450, 3000, false);
+    monitor.update(true, 3400, 7000, false);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 4000);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
+
+    /* A fast rail drop below the valid pack window does not accumulate
+     * critical time and is not treated as low charge. */
+    monitor.update(true, 638, 8000, false);
+    CHECK(!monitor.snapshot().valid);
+    CHECK(monitor.snapshot().level == BatteryLevel::UNKNOWN);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 0);
+
+    monitor.update(true, 3450, 9000, false);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 0);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
+    monitor.update(true, 3450, 14000, false);
+    CHECK(monitor.snapshot().auto_shutdown_eligible);
+}
+
+void testChargingResetsCriticalPersistence()
+{
+    using Power::BatteryLevel;
+    using Power::BatteryEstimator;
+
+    BatteryEstimator monitor(singleSampleBatteryConfig());
+    monitor.update(true, 4100, 0, false);
+    monitor.update(true, 3450, 1000, false);
+    monitor.update(true, 3450, 3000, false);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 2000);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
+
+    /* Charging pauses/resets the critical duration even though the charge
+     * estimate still reads critically low. */
+    monitor.update(true, 3450, 4000, true);
+    CHECK(monitor.snapshot().level == BatteryLevel::CRITICAL);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 0);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
+
+    monitor.update(true, 3450, 5000, false);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 0);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
+    monitor.update(true, 3450, 9999, false);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
+    monitor.update(true, 3450, 10000, false);
+    CHECK(monitor.snapshot().auto_shutdown_eligible);
+
+    /* Charging can still withdraw a previously matured shutdown request. */
+    monitor.update(true, 3450, 11000, true);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 0);
+}
+
+void testBatteryVoltageFilterDelaysClassification()
+{
+    using Power::BatteryLevel;
+    using Power::BatteryEstimator;
+
+    Power::PowerConfig config = singleSampleBatteryConfig();
+    config.voltage_filter_samples = 4;
+    BatteryEstimator monitor(config);
+    monitor.update(true, 4100, 0, false);
+    monitor.update(true, 4100, 1000, false);
+    monitor.update(true, 4100, 2000, false);
+    monitor.update(true, 4100, 3000, false);
+    CHECK(monitor.snapshot().filtered_mv == 4100);
+    CHECK(monitor.snapshot().level == BatteryLevel::NORMAL);
+
+    monitor.update(true, 3400, 4000, false);
+    CHECK(monitor.snapshot().filtered_mv == 3925);
+    CHECK(monitor.snapshot().level != BatteryLevel::CRITICAL);
+    CHECK(monitor.snapshot().critical_low_elapsed_ms == 0);
+    CHECK(!monitor.snapshot().auto_shutdown_eligible);
 }
 
 void startFsm(Power::Fsm& fsm, FakeContext& context)
@@ -280,6 +476,11 @@ void testStateAndEventTables()
 int main()
 {
     testChargerManager();
+    testBatteryChargeEstimateAndPackWindow();
+    testCriticalChargePersistence();
+    testTransientAndInvalidSamplesDoNotShutdown();
+    testChargingResetsCriticalPersistence();
+    testBatteryVoltageFilterDelaysClassification();
     testFsmBasicLifecycle();
     testFsmBatteryAndCancelPaths();
     testStateAndEventTables();

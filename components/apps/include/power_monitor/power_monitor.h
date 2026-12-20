@@ -10,7 +10,9 @@ namespace Power
 /*
  * PowerMonitor owns the board-level power policy:
  *   - charger status debouncing/classification;
- *   - filtered battery voltage monitoring and low/critical thresholds;
+ *   - filtered pack-voltage measurement, approximate state-of-charge (0-100%)
+ *     estimation and charge-based low/critical thresholds;
+ *   - time-persistent critical low-charge confirmation for auto-shutdown;
  *   - the on/off/sleep/wake state machine;
  *   - the single worker that schedules all of the above.
  *
@@ -58,14 +60,25 @@ struct PowerConfig
     uint8_t charge_debounce_samples = 3;
 
     uint8_t voltage_filter_samples = 4;
-    uint8_t critical_confirm_samples = 3;
 
-    /* Defaults describe a single-cell Li-ion pack; thresholds are configurable
-     * because the installed pack and divider calibration are board-specific. */
-    int battery_critical_mv = 3300;
-    int battery_low_mv = 3500;
-    int battery_critical_recovery_mv = 3400;
-    int battery_low_recovery_mv = 3600;
+    /* Estimated state-of-charge thresholds (percent). CRITICAL is only a
+     * charge classification; automatic shutdown additionally requires that
+     * classification to persist continuously for critical_low_persist_ms
+     * while not charging. Recovery thresholds provide hysteresis. */
+    uint8_t battery_critical_percent = 5;
+    uint8_t battery_low_percent = 20;
+    uint8_t battery_critical_recovery_percent = 10;
+    uint8_t battery_low_recovery_percent = 25;
+
+    /* Pack-voltage window that represents a connected single-cell Li-ion
+     * battery. Readings outside it are treated as battery-absent/unknown and
+     * can never make auto-shutdown eligible. */
+    int battery_present_min_mv = 2500;
+    int battery_present_max_mv = 4500;
+
+    /* Continuous critical-low-charge time before auto-shutdown is allowed.
+     * A brief sag or a fast voltage collapse is not a shutdown trigger. */
+    uint32_t critical_low_persist_ms = 60000;
 
     uint32_t charge_sample_interval_ms = 250;
     uint32_t voltage_sample_interval_ms = 1000;
@@ -86,6 +99,13 @@ struct PowerSnapshot
     int battery_mv = 0;
     int raw_battery_mv = 0;
     bool battery_valid = false;
+
+    /* Approximate remaining charge, 0..100; -1 while unavailable. */
+    int battery_percent = -1;
+    /* Continuous critical-low-charge duration and whether it has persisted
+     * long enough (while not charging) for auto-shutdown. */
+    uint64_t critical_low_elapsed_ms = 0;
+    bool auto_shutdown_eligible = false;
 
     /* charge_status_valid is true only after the configured polarity produced
      * a debounced classification. */

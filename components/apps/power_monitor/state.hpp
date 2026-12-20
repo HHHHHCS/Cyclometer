@@ -33,6 +33,9 @@ class StateContext
         virtual ~StateContext() = default;
 
         virtual bool isCharging() const = 0;
+        /* True only after the charge policy has confirmed a sustained
+         * critical-low-charge episode; a low voltage sample alone is not
+         * sufficient to request automatic shutdown. */
         virtual bool isCriticalBattery() const = 0;
         virtual void requestTransition(PowerState target) = 0;
 };

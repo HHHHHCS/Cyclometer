@@ -3,15 +3,14 @@
 /* New-board power-domain board signals, grouped here because both belong to
  * the same power subsystem:
  *   - charge status / charging indicator input = IO3
- *   - battery voltage ("ADC battery measurement") = IO2
+ *   - battery voltage ("ADC battery measurement") = IO1
  *
  * Hardware history: ADC_BAT was first wired to IO46, which has no ADC channel
  * on ESP32-S3 (ADC1 covers GPIO1-GPIO10 and ADC2 covers GPIO11-GPIO20) and is
- * also a boot/ROM-print strapping pin. On 2026-12-20 ADC_BAT was rewired; an
- * ADC1 channel scan showed the signal actually lands on IO2 (ADC1_CH1, ~362 mV
- * versus the meter's ~370 mV), while IO1 (ADC1_CH0) only read leakage. The
- * original IO46 wire is now disconnected and is not used by the power driver.
- * IO2 must stay exclusive to ADC_BAT in firmware.
+ * also a boot/ROM-print strapping pin. It was later moved to IO2, and the user
+ * confirmed on 2026-12-20 that ADC_BAT has now been rewired to IO1 (ADC1_CH0).
+ * IO46 and IO2 are no longer used by the power driver; IO1 must stay exclusive
+ * to ADC_BAT in firmware while divider R42/R46 and the 11/1 ratio are unchanged.
  *
  * Config fields only: the driver derives the ADC unit/channel from the pin at
  * runtime (adc_oneshot_io_to_channel). battery_divider_num/battery_divider_den

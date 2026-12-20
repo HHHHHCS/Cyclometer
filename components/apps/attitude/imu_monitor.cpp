@@ -2,9 +2,14 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <mutex>
 #include <thread>
 #include <utility>
+
+#include "esp_err.h"
+#include "esp_pthread.h"
 
 #include "attitude/ekf/attitude_ekf.h"
 #include "sensors.h"
@@ -23,6 +28,13 @@ constexpr auto kMagReadFailureBackoff = std::chrono::milliseconds(50);
 /* Log one sensor/attitude line per second (100 x 10 ms IMU ticks). */
 constexpr uint32_t kSampleLogDivider = 100;
 constexpr auto kReadFailureLogInterval = std::chrono::seconds(5);
+/* The IMU sampling/EKF worker and its magnetometer helper are C++ threads
+ * with deep call paths and must not rely on the small global pthread default.
+ * Configure only these two workers explicitly. */
+constexpr size_t kImuWorkerStackSize = 8192;
+constexpr size_t kMagWorkerStackSize = 8192;
+constexpr const char *kImuWorkerThreadName = "imu_sampler";
+constexpr const char *kMagWorkerThreadName = "imu_mag";
 }  // namespace
 
 namespace Attitude
@@ -106,7 +118,7 @@ class ImuMonitor::Impl
 
             /* The magnetometer is an optional aiding sensor: its failure must
              * not take down the accel/gyro attitude pipeline. */
-            const bool magnetometer_ready = mag_dev_init(MAG_DEV_0) == 0;
+            bool magnetometer_ready = mag_dev_init(MAG_DEV_0) == 0;
             if (!magnetometer_ready)
             {
                 PLATFORM_LOGW(kImuMonitorLogTag,
@@ -127,15 +139,45 @@ class ImuMonitor::Impl
             }
 
             stop_flag_.store(false, std::memory_order_release);
+
+            /* esp_pthread_set_cfg() applies to the next pthread created by
+             * this calling thread, so configure immediately before each
+             * std::thread construction. */
+            if (!configureNextThread(kImuWorkerThreadName, kImuWorkerStackSize))
+            {
+                imu_dev_deinit(IMU_DEV_0);
+                if (magnetometer_ready)
+                {
+                    mag_dev_deinit(MAG_DEV_0);
+                }
+                return false;
+            }
             worker_thread_ = std::thread(&Impl::imuSamplingLoop, this);
+
             if (magnetometer_ready)
             {
-                mag_worker_thread_ = std::thread(&Impl::magSamplingLoop, this);
+                if (configureNextThread(kMagWorkerThreadName, kMagWorkerStackSize))
+                {
+                    mag_worker_thread_ = std::thread(&Impl::magSamplingLoop, this);
+                }
+                else
+                {
+                    PLATFORM_LOGW(kImuMonitorLogTag,
+                                  "Magnetometer worker pthread config failed; continuing without MAG aiding.");
+                    magnetometer_ready = false;
+                    {
+                        std::lock_guard<std::mutex> lock(ekf_mutex_);
+                        magnetometer_ready_ = false;
+                    }
+                    mag_dev_deinit(MAG_DEV_0);
+                }
             }
             running_.store(true, std::memory_order_release);
             PLATFORM_LOGI(kImuMonitorLogTag,
-                          "IMU monitor started (magnetometer_ready=%d).",
-                          magnetometer_ready ? 1 : 0);
+                          "IMU monitor started (magnetometer_ready=%d, imu_stack=%u, mag_stack=%u).",
+                          magnetometer_ready ? 1 : 0,
+                          static_cast<unsigned>(kImuWorkerStackSize),
+                          static_cast<unsigned>(kMagWorkerStackSize));
             return true;
         }
 
@@ -336,6 +378,23 @@ class ImuMonitor::Impl
         }
 
     private:
+        bool configureNextThread(const char *thread_name, size_t stack_size)
+        {
+            esp_pthread_cfg_t pthread_cfg = esp_pthread_get_default_config();
+            pthread_cfg.stack_size = stack_size;
+            pthread_cfg.thread_name = thread_name;
+            pthread_cfg.inherit_cfg = false;
+            if (esp_pthread_set_cfg(&pthread_cfg) != ESP_OK)
+            {
+                PLATFORM_LOGE(kImuMonitorLogTag,
+                              "Failed to configure pthread %s (stack=%u).",
+                              thread_name,
+                              static_cast<unsigned>(stack_size));
+                return false;
+            }
+            return true;
+        }
+
         std::thread worker_thread_;
         std::thread mag_worker_thread_;
         std::atomic_bool stop_flag_;

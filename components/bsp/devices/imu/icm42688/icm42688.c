@@ -58,8 +58,9 @@ enum
 {
     /* Burst is temp (2) + accel XYZ (6) + gyro XYZ (6), all big-endian. */
     ICM42688_BURST_SIZE = 14,
-    /* INV_ICM42600_RESET_TIME_MS. */
-    ICM42688_RESET_DELAY_MS = 1,
+    /* The part still NACKs status reads for a few ms after soft reset on this
+     * board; this settle plus the polling loop below avoid transient errors. */
+    ICM42688_RESET_DELAY_MS = 10,
     ICM42688_RESET_POLL_RETRIES = 5,
     /* INV_ICM42600_GYRO_STARTUP_TIME_MS, the longest of the accel/gyro/temp
      * sensor startup times the reference waits for after enabling sensors. */
@@ -155,16 +156,14 @@ static int icm42688_wait_reset_done(const IMUCommConfig *comm_cfg,
     {
         uint8_t int_status = 0;
 
+        /* The part may briefly NACK register reads while its soft reset is
+         * still finishing; treat that like "not ready yet" and poll again. */
         if (icm42688_read_reg(comm_cfg,
                               dev_addr,
                               ICM42688_REG_INT_STATUS,
                               &int_status)
-            != 0)
-        {
-            return 1;
-        }
-
-        if ((int_status & ICM42688_INT_STATUS_RESET_DONE) != 0)
+                == 0
+            && (int_status & ICM42688_INT_STATUS_RESET_DONE) != 0)
         {
             return 0;
         }

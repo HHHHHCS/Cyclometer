@@ -1,8 +1,7 @@
-/* Focused ADC_BAT bring-up check for the board where ADC_BAT is wired to IO2.
+/* Focused ADC_BAT bring-up check for the board where ADC_BAT is wired to IO1.
  *
- * An ADC1 channel scan found the divider signal on IO2 (ADC1_CH1, ~362 mV)
- * while IO1 (ADC1_CH0) only read leakage. The original IO46 wire is
- * disconnected and IO46 is not sampled.
+ * The user rewired the divider signal to IO1 (ADC1_CH0); the earlier IO2/IO46
+ * wiring is no longer sampled by the power driver.
  *
  * Schematic: VBAT -- R42 100k -- ADC_BAT -- R46 10k -- GND, with C28 (104)
  * from ADC_BAT to GND. The divider ratio is (100k + 10k) / 10k = 11, so
