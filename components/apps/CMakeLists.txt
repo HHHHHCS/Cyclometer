@@ -1,6 +1,7 @@
 set(src_dirs
         location
         attitude
+        attitude/ekf
         navigation
         ride
         hmi)
@@ -24,3 +25,8 @@ component_compile_options(-ffast-math
                             -std=gnu++17
                             -O3
                             -Wno-error=format=-Wno-format)
+
+# The EKF validates sensor samples with std::isfinite and relies on IEEE NaN
+# propagation for the innovation gates. Do not compile it under -ffast-math.
+set_source_files_properties(attitude/ekf/attitude_ekf.cpp
+                            PROPERTIES COMPILE_OPTIONS "-fno-fast-math")
