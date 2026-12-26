@@ -1,4 +1,4 @@
-// High-contrast monochrome LVGL 8.4 cycling-computer HMI (320x240 landscape).
+// High-contrast monochrome LVGL 8.4 cycling-computer HMI (240x320 portrait).
 //
 // Only paper white and ink black exist in the palette.  The map and splash
 // canvases are software-rasterised and hard-thresholded to strict black/white;
@@ -32,29 +32,31 @@ constexpr uint32_t kInk = 0x000000;
 constexpr uint32_t kPaper = 0xFFFFFF;
 } // namespace Colour
 
-constexpr int kScreenW = 320;
-constexpr int kScreenH = 240;
-constexpr int kTopbarH = 32;
+constexpr int kScreenW = 240;
+constexpr int kScreenH = 320;
+constexpr int kTopbarH = 48;
+constexpr int kFooterY = 276;
 constexpr int kSplashMs = 1250;
 constexpr int kMapThrottleMs = 250;
+constexpr std::array<uint8_t, 4> kBrightnessLevels = {40, 60, 80, 100};
 
-// LVGL renders into a PSRAM-backed strip; only 24 lines are ever needed.
-constexpr uint32_t kDrawBufPixels = static_cast<uint32_t>(kScreenW) * 24u;
+// LVGL renders into a PSRAM-backed strip; only 40 lines are ever needed.
+constexpr uint32_t kDrawBufPixels = static_cast<uint32_t>(kScreenW) * 40u;
 
 // Map canvases (the larger buffer is reused by both pages).
-constexpr int kRideMapW = 166;
-constexpr int kRideMapH = 112;
-constexpr int kRouteMapW = 292;
-constexpr int kRouteMapH = 142;
+constexpr int kRideMapW = 220;
+constexpr int kRideMapH = 76;
+constexpr int kRouteMapW = 220;
+constexpr int kRouteMapH = 146;
 constexpr int kMaxMapW = kRouteMapW;
 constexpr int kMaxMapH = kRouteMapH;
 
 // Splash artwork canvas.
-constexpr int kSplashArtW = 160;
-constexpr int kSplashArtH = 136;
-constexpr int kSplashBarW = 112;
+constexpr int kSplashArtW = 120;
+constexpr int kSplashArtH = 102;
+constexpr int kSplashBarW = 152;
 constexpr int kSplashBarInnerW = kSplashBarW - 2;
-constexpr int kSpeedBarInnerW = 96; // 98 px outlined track minus its 1 px borders
+constexpr int kSpeedBarInnerW = 194; // 196 px outlined track minus its 1 px borders
 
 const lv_font_t *const kF12 = &lv_font_montserrat_12;
 const lv_font_t *const kF14 = &lv_font_montserrat_14;
@@ -661,38 +663,38 @@ void renderSplashArt(uint16_t *dst, int w, int h)
     for (int i = 0; i < w * h; ++i)
         dst[i] = kPaper565;
 
-    const float cx = 80.0f;
-    const float cy = 68.0f;
-    const float discR = 47.0f;
+    const float cx = 60.0f;
+    const float cy = 51.0f;
+    const float discR = 35.0f;
 
     // Paper field, outer ink ring, solid ink disc with a fine paper inset line.
-    strokeCircle(bm, cx, cy, 55.0f, 1.2f, kInk565, 1.0f);
+    strokeCircle(bm, cx, cy, 42.0f, 1.2f, kInk565, 1.0f);
     fillCircle(bm, cx, cy, discR, kInk565, 1.0f);
     strokeCircle(bm, cx, cy, discR - 2.0f, 1.0f, kPaper565, 1.0f);
 
     // White dial track + bold white progress arc (~262 degrees, gap at bottom).
-    const float ringR = 36.5f;
+    const float ringR = 27.3f;
     strokeCircle(bm, cx, cy, ringR, 1.4f, kPaper565, 1.0f);
-    drawArc(bm, cx, cy, ringR, 139.0f, 400.0f, 4.4f, kPaper565, 1.0f, 2.2f);
+    drawArc(bm, cx, cy, ringR, 139.0f, 400.0f, 3.4f, kPaper565, 1.0f, 2.2f);
     {
         const float a = 139.0f * kPi / 180.0f;
-        fillCircle(bm, cx + ringR * std::cos(a), cy + ringR * std::sin(a), 2.4f, kPaper565, 1.0f);
+        fillCircle(bm, cx + ringR * std::cos(a), cy + ringR * std::sin(a), 1.8f, kPaper565, 1.0f);
     }
 
     // Inner paper hairline and white pulse glyph.
-    strokeCircle(bm, cx, cy, 26.5f, 1.1f, kPaper565, 1.0f);
+    strokeCircle(bm, cx, cy, 20.0f, 1.1f, kPaper565, 1.0f);
     struct P
     {
         float x;
         float y;
     };
-    const P pulse[] = {{-16.5f, 2.0f}, {-8.0f, 2.0f}, {-4.2f, -8.0f}, {0.8f, 9.0f},
-                       {4.8f, -1.2f},  {8.2f, 2.0f},  {16.5f, 2.0f}};
+    const P pulse[] = {{-12.5f, 1.5f}, {-6.0f, 1.5f}, {-3.15f, -6.0f}, {0.6f, 6.75f},
+                       {3.6f, -0.9f},  {6.15f, 1.5f},  {12.5f, 1.5f}};
     for (size_t i = 0; i + 1 < sizeof(pulse) / sizeof(pulse[0]); ++i)
-        drawCapsule(bm, cx + pulse[i].x, cy + pulse[i].y, cx + pulse[i + 1].x, cy + pulse[i + 1].y, 2.5f,
+        drawCapsule(bm, cx + pulse[i].x, cy + pulse[i].y, cx + pulse[i + 1].x, cy + pulse[i + 1].y, 2.0f,
                     kPaper565, 1.0f);
-    fillCircle(bm, cx + pulse[0].x, cy + pulse[0].y, 2.3f, kPaper565, 1.0f);
-    fillCircle(bm, cx + pulse[6].x, cy + pulse[6].y, 2.3f, kPaper565, 1.0f);
+    fillCircle(bm, cx + pulse[0].x, cy + pulse[0].y, 1.8f, kPaper565, 1.0f);
+    fillCircle(bm, cx + pulse[6].x, cy + pulse[6].y, 1.8f, kPaper565, 1.0f);
 
     // Artwork is committed as strict ink/paper, no gray or chroma survives.
     thresholdBitmap(bm);
@@ -701,11 +703,6 @@ void renderSplashArt(uint16_t *dst, int w, int h)
 // -----------------------------------------------------------------------------
 // LVGL helper functions
 // -----------------------------------------------------------------------------
-lv_coord_t textWidth(const char *txt, const lv_font_t *font, lv_coord_t letterSpace)
-{
-    return lv_txt_get_width(txt, static_cast<uint32_t>(std::strlen(txt)), font, letterSpace, LV_TEXT_FLAG_NONE);
-}
-
 void clearInteractionFlags(lv_obj_t *obj)
 {
     lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
@@ -858,6 +855,7 @@ private:
     void buildRoute();
     void buildControl();
     void buildSplash();
+    void buildFooter();
 
     // --- runtime helpers ---
     void advanceTick();
@@ -866,11 +864,22 @@ private:
     void updateSplashProgress(std::chrono::steady_clock::time_point now);
     void finishSplash();
     void showPage(Page page);
+    void setNavigationMode(int mode);
     void updatePageIndicators();
+    void updateFooter();
     void applyRowStyles();
+    void applyEditStyles();
     void prepareMapForPage(Page page);
     void setSpeedBarWidth(int w);
     void setHintVisible(lv_obj_t *hint, bool visible, bool &state);
+    void selectRow(int delta);
+    void beginEdit();
+    void finishEdit(bool commit);
+    void adjustValue(int delta);
+    std::optional<Command> commitCommand();
+    std::optional<Command> cycleOrientation(int delta);
+    Ui::Model buildRenderModel(const Ui::Model &model) const;
+    void updateCommandButtons(const Model &model, const Capabilities &caps);
 
     void updateAll(const Model &model, std::chrono::steady_clock::time_point now);
     void updateTopbar(const Model &model, const Capabilities &caps);
@@ -897,7 +906,13 @@ private:
     std::chrono::steady_clock::time_point last_tick_{};
     bool has_tick_ = false;
 
+    enum class NavMode : uint8_t { Browse, Edit, ResetConfirm };
+    using LUI_MODE = NavMode;
+    enum class ControlRow : uint8_t { Brightness = 0, AutoDim = 1, Orientation = 2 };
+
     Page page_ = Page::Ride;
+    NavMode nav_mode_ = NavMode::Browse;
+    bool editing_ = false;
     bool splash_active_ = false;
     std::chrono::steady_clock::time_point splash_start_{};
     int splash_bar_w_ = -1;
@@ -937,6 +952,14 @@ private:
     int ride_status_inverted_state_ = -1;
     lv_obj_t *ride_hint_ = nullptr;
     bool ride_hint_visible_ = false;
+    lv_obj_t *ride_pause_btn_ = nullptr;
+    DynLabel ride_pause_label_;
+    lv_obj_t *ride_reset_btn_ = nullptr;
+    DynLabel ride_reset_label_;
+    bool ride_pause_visible_ = true;
+    bool ride_reset_visible_ = true;
+    bool control_list_visible_ = true;
+    bool edit_panel_visible_ = false;
 
     // ROUTE page
     lv_obj_t *route_card_ = nullptr;
@@ -957,6 +980,17 @@ private:
     DynLabel control_values_[3];
     int selected_row_ = 0;
     int applied_row_ = -1;
+    Settings applied_settings_{};
+    Settings preview_settings_{};
+    lv_obj_t *edit_panel_ = nullptr;
+    DynLabel edit_label_;
+    DynLabel edit_value_;
+    lv_obj_t *footer_left_ = nullptr;
+    lv_obj_t *footer_right_ = nullptr;
+    lv_obj_t *footer_ok_ = nullptr;
+    DynLabel footer_left_text_;
+    DynLabel footer_right_text_;
+    DynLabel footer_ok_text_;
 
     // Map state
     lv_obj_t *map_canvas_ = nullptr;
@@ -1054,68 +1088,95 @@ void LvglUi::Impl::buildTopbar()
     lv_obj_set_size(topbar_, kScreenW, kTopbarH);
 
     makeDot(topbar_, 9, 15, 6, Colour::kInk);
-    makeLabel(topbar_, "CYCLOMETER", kF16, Colour::kInk, kBrandLetterSpace, 21, 9);
+    makeLabel(topbar_, "CYCLOMETER", kF16, Colour::kInk, kBrandLetterSpace, 20, 9);
 
-    const lv_coord_t brandW = textWidth("CYCLOMETER", kF16, kBrandLetterSpace);
-    // Three 13 px slots: a 12 px active pill sits at the slot start, a 4 px
-    // inactive dot sits 4 px in, so the last slot ends at x=181 (7 px before
-    // the GPS capsule at x=188) for every active page.
-    const int dotsStart = 21 + brandW + 9;
+    // Page strip below the wordmark leaves the right side free for GPS and time.
     for (int i = 0; i < 3; ++i)
-        page_dots_[i] = makeDot(topbar_, dotsStart + i * 13, 16, 4, Colour::kPaper);
+        page_dots_[i] = makeDot(topbar_, 10 + i * 18, 37, 4, Colour::kPaper);
 
     // Hairline separator under the shared top bar.
-    makePanel(topbar_, 8, 31, 304, 1, 0, Colour::kInk, Colour::kInk, 0, 0);
+    makePanel(topbar_, 8, 47, 224, 1, 0, Colour::kInk, Colour::kInk, 0, 0);
 
-    // GPS capsule and clock on the right.  Clock text is 41 px wide inside a
-    // 44 px right-aligned box at x=268..312; pill is x=188..264.
-    const int pillX = 320 - 8 - 44 - 4 - 76;
-    gps_box_ = makePanel(topbar_, pillX, 8, 76, 20, 10, Colour::kPaper, Colour::kPaper, Colour::kInk, 1);
-    gps_dot_ = makeDot(gps_box_, 8, 7, 6, Colour::kInk);
+    gps_box_ = makePanel(topbar_, 152, 4, 80, 24, 12, Colour::kPaper, Colour::kPaper, Colour::kInk, 1);
+    gps_dot_ = makeDot(gps_box_, 7, 9, 6, Colour::kInk);
     gps_dot_colour_ = Colour::kInk;
-    lv_obj_t *gpsText = makeLabel(gps_box_, "", kF12, Colour::kInk, 0, 18, 2);
-    fitLabel(gpsText, 18, 2, 52, LV_TEXT_ALIGN_LEFT);
+    lv_obj_t *gpsText = makeLabel(gps_box_, "", kF12, Colour::kInk, 0, 17, 4);
+    fitLabel(gpsText, 17, 4, 55, LV_TEXT_ALIGN_LEFT);
     gps_label_ = bindLabel(gpsText, kF12, Colour::kInk, "");
 
-    lv_obj_t *clock = makeLabel(topbar_, "", kF16, Colour::kInk, 0, 268, 9);
-    fitLabel(clock, 268, 9, 44, LV_TEXT_ALIGN_RIGHT);
-    clock_label_ = bindLabel(clock, kF16, Colour::kInk, "");
+    lv_obj_t *clock = makeLabel(topbar_, "", kF14, Colour::kInk, 0, 158, 29);
+    fitLabel(clock, 158, 29, 74, LV_TEXT_ALIGN_RIGHT);
+    clock_label_ = bindLabel(clock, kF14, Colour::kInk, "");
 }
 
 void LvglUi::Impl::buildRide()
 {
+    // Portrait: a full-width hero, then a compact two-card stats row and route.
     ride_page_ = makeBare(screen_);
     lv_obj_set_pos(ride_page_, 0, 0);
     lv_obj_set_size(ride_page_, kScreenW, kScreenH);
 
-    // ---- SPEED hero card (118 x 124): the page's single large inverted block ----
-    lv_obj_t *speedCard = makePanel(ride_page_, 8, 34, 118, 124, 15, Colour::kInk, Colour::kInk,
-                                    Colour::kInk, 0);
-    makeLabel(speedCard, "SPEED", kF12, Colour::kPaper, 1, 10, 9);
-    speed_dot_ = makeDot(speedCard, 103, 14, 5, Colour::kPaper);
-
-    lv_obj_t *speedVal = makeLabel(speedCard, "--", kF40, Colour::kPaper, 0, 9, 25);
-    fitLabel(speedVal, 9, 25, 100, LV_TEXT_ALIGN_LEFT);
+    lv_obj_t *speedCard = makePanel(ride_page_, 8, 52, 224, 106, 15, Colour::kInk, Colour::kInk, Colour::kInk, 0);
+    makeLabel(speedCard, "SPEED", kF12, Colour::kPaper, 1, 12, 9);
+    speed_dot_ = makeDot(speedCard, 206, 15, 5, Colour::kPaper);
+    lv_obj_t *speedVal = makeLabel(speedCard, "--", kF40, Colour::kPaper, 0, 11, 25);
+    fitLabel(speedVal, 11, 25, 124, LV_TEXT_ALIGN_LEFT);
     speed_value_ = bindLabel(speedVal, kF40, Colour::kPaper, "--");
-
-    makeLabel(speedCard, "km/h", kF14, Colour::kPaper, 0, 10, 72);
-
-    // Hollow paper-outlined track with a solid paper fill inside it.
-    lv_obj_t *barTrack = makePanel(speedCard, 10, 105, 98, 4, 2, Colour::kInk, Colour::kInk, Colour::kPaper, 1);
-    // Children are positioned inside the parent's border content area: (0,0)
-    // is the top-left of the 2 px interior, so the paper fill never covers the
-    // white outline and reaches exactly 96 px at full scale.
+    makeLabel(speedCard, "km/h", kF16, Colour::kPaper, 0, 151, 54);
+    lv_obj_t *barTrack = makePanel(speedCard, 12, 95, 198, 4, 2, Colour::kInk, Colour::kInk, Colour::kPaper, 1);
     speed_bar_fill_ = makePanel(barTrack, 0, 0, 1, 2, 1, Colour::kPaper, Colour::kPaper, 0, 0);
     lv_obj_add_flag(speed_bar_fill_, LV_OBJ_FLAG_HIDDEN);
     speed_bar_w_ = -1;
 
-    // ---- Route preview card (178 x 124) ----
-    ride_card_ = makePanel(ride_page_, 134, 34, 178, 124, 15, Colour::kPaper, Colour::kPaper,
-                           Colour::kInk, 1);
-    ride_clip_ = makePanel(ride_card_, 6, 6, kRideMapW, kRideMapH, 10, Colour::kPaper, Colour::kPaper, 0, 0);
+    // Distance and timer sit side by side, leaving altitude a full-width strip.
+    lv_obj_t *distCard = makePanel(ride_page_, 8, 164, 109, 62, 14, Colour::kPaper, Colour::kPaper, Colour::kInk, 1);
+    makeLabel(distCard, "DISTANCE", kF12, Colour::kInk, 1, 10, 8);
+    lv_obj_t *distVal = makeLabel(distCard, "", kF20, Colour::kInk, 0, 10, 28);
+    fitLabel(distVal, 10, 28, 94, LV_TEXT_ALIGN_LEFT);
+    dist_value_ = bindLabel(distVal, kF20, Colour::kInk, "");
+    lv_obj_t *distUnit = makeLabel(distCard, "km", kF12, Colour::kInk, 0, 0, 0);
+    fitLabel(distUnit, 66, 44, 34, LV_TEXT_ALIGN_RIGHT);
+
+    time_card_ = makePanel(ride_page_, 123, 164, 109, 62, 14, Colour::kPaper, Colour::kPaper, Colour::kInk, 1);
+    lv_obj_t *timeTitle = makeLabel(time_card_, "TIME", kF12, Colour::kInk, 1, 10, 8);
+    fitLabel(timeTitle, 10, 8, 82, LV_TEXT_ALIGN_LEFT);
+    time_title_ = bindLabel(timeTitle, kF12, Colour::kInk, "TIME");
+    time_dot_ = makeDot(time_card_, 92, 15, 5, Colour::kPaper);
+    lv_obj_add_flag(time_dot_, LV_OBJ_FLAG_HIDDEN);
+    time_dot_visible_ = false;
+    lv_obj_t *timeVal = makeLabel(time_card_, "", kF24, Colour::kInk, 0, 10, 27);
+    fitLabel(timeVal, 10, 27, 94, LV_TEXT_ALIGN_LEFT);
+    time_value_ = bindLabel(timeVal, kF24, Colour::kInk, "");
+
+    lv_obj_t *altCard = makePanel(ride_page_, 8, 232, 224, 32, 10, Colour::kPaper, Colour::kPaper, Colour::kInk, 1);
+    makeLabel(altCard, "ALTITUDE", kF12, Colour::kInk, 1, 10, 8);
+    lv_obj_t *altVal = makeLabel(altCard, "", kF16, Colour::kInk, 0, 142, 6);
+    fitLabel(altVal, 142, 6, 66, LV_TEXT_ALIGN_RIGHT);
+    alt_value_ = bindLabel(altVal, kF16, Colour::kInk, "");
+    makeLabel(altCard, "m", kF12, Colour::kInk, 0, 208, 9);
+
+    lv_obj_t *rideHeader = makeBare(speedCard);
+    lv_obj_set_pos(rideHeader, 4, 2);
+    lv_obj_set_size(rideHeader, 216, 20);
+    makeLabel(rideHeader, "RIDE", kF12, Colour::kInk, 1, 0, 0);
+    ride_pause_btn_ = makePanel(rideHeader, 72, 1, 30, 18, 7, Colour::kPaper, Colour::kPaper, Colour::kInk, 1);
+    lv_obj_t *pauseLabel = makeLabel(ride_pause_btn_, ">", kF14, Colour::kPaper, 0, 0, 0);
+    fitLabel(pauseLabel, 0, 1, 30, LV_TEXT_ALIGN_CENTER);
+    ride_pause_label_ = bindLabel(pauseLabel, kF14, Colour::kPaper, ">");
+    ride_reset_btn_ = makePanel(rideHeader, 106, 1, 30, 18, 7, Colour::kPaper, Colour::kPaper, Colour::kInk, 1);
+    lv_obj_t *resetLabel = makeLabel(ride_reset_btn_, "0", kF14, Colour::kPaper, 0, 0, 0);
+    fitLabel(resetLabel, 0, 1, 30, LV_TEXT_ALIGN_CENTER);
+    ride_reset_label_ = bindLabel(resetLabel, kF14, Colour::kPaper, "0");
+    ride_status_pill_ = makePill(rideHeader, "NO FIX", 138, 1, 78, 18, Colour::kPaper, 1);
+
+    ride_card_ = makePanel(ride_page_, 8, 236, 224, 106, 14, Colour::kPaper, Colour::kPaper, Colour::kInk, 1);
+    makeLabel(ride_card_, "ROUTE", kF12, Colour::kInk, 1, 11, 8);
+    ride_clip_ = makePanel(ride_card_, 12, 24, kRideMapW, kRideMapH, 8, Colour::kPaper, Colour::kPaper, Colour::kInk, 1);
     lv_obj_set_style_clip_corner(ride_clip_, true, 0);
     lv_obj_clear_flag(ride_clip_, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-
+    ride_hint_ = makePill(ride_card_, "SEARCHING FOR GPS", 37, 51, 146, 20, Colour::kInk, 0).box;
+    lv_obj_add_flag(ride_hint_, LV_OBJ_FLAG_HIDDEN);
+    ride_hint_visible_ = false;
     map_canvas_ = lv_canvas_create(ride_clip_);
     lv_obj_remove_style_all(map_canvas_);
     clearInteractionFlags(map_canvas_);
@@ -1123,46 +1184,9 @@ void LvglUi::Impl::buildRide()
     lv_canvas_set_buffer(map_canvas_, map_mem_, kRideMapW, kRideMapH, LV_IMG_CF_TRUE_COLOR);
     map_active_w_ = kRideMapW;
     map_active_h_ = kRideMapH;
-
-    Pill routeBadge = makePill(ride_card_, "ROUTE", 12, 12, 62, 18, Colour::kInk, 1);
-    (void)routeBadge;
-    ride_status_pill_ = makePill(ride_card_, "HDG 000\xC2\xB0", 178 - 12 - 76, 12, 76, 18, Colour::kInk, 1);
-    ride_hint_ = makePill(ride_card_, "SEARCHING FOR GPS", (178 - 146) / 2, 94, 146, 18, Colour::kInk, 0).box;
-    lv_obj_add_flag(ride_hint_, LV_OBJ_FLAG_HIDDEN);
-    ride_hint_visible_ = false;
-
-    // ---- Bottom statistics cards (3 x 96 x 64) ----
-    const int statY = 166;
-    const int statH = 64;
-    lv_obj_t *distCard = makePanel(ride_page_, 8, statY, 96, statH, 14, Colour::kPaper, Colour::kPaper,
-                                   Colour::kInk, 1);
-    makeLabel(distCard, "DISTANCE", kF12, Colour::kInk, 1, 9, 8);
-    lv_obj_t *distVal = makeLabel(distCard, "", kF24, Colour::kInk, 0, 9, 27);
-    fitLabel(distVal, 9, 27, 80, LV_TEXT_ALIGN_LEFT);
-    dist_value_ = bindLabel(distVal, kF24, Colour::kInk, "");
-    lv_obj_t *distUnit = makeLabel(distCard, "km", kF12, Colour::kInk, 0, 0, 0);
-    fitLabel(distUnit, 55, 40, 34, LV_TEXT_ALIGN_RIGHT);
-
-    time_card_ = makePanel(ride_page_, 112, statY, 96, statH, 14, Colour::kPaper, Colour::kPaper,
-                           Colour::kInk, 1);
-    lv_obj_t *timeTitle = makeLabel(time_card_, "TIME", kF12, Colour::kInk, 1, 9, 8);
-    fitLabel(timeTitle, 9, 8, 72, LV_TEXT_ALIGN_LEFT);
-    time_title_ = bindLabel(timeTitle, kF12, Colour::kInk, "TIME");
-    time_dot_ = makeDot(time_card_, 82, 14, 5, Colour::kPaper);
-    lv_obj_add_flag(time_dot_, LV_OBJ_FLAG_HIDDEN);
-    time_dot_visible_ = false;
-    lv_obj_t *timeVal = makeLabel(time_card_, "", kF24, Colour::kInk, 0, 9, 27);
-    fitLabel(timeVal, 9, 27, 80, LV_TEXT_ALIGN_LEFT);
-    time_value_ = bindLabel(timeVal, kF24, Colour::kInk, "");
-
-    lv_obj_t *altCard = makePanel(ride_page_, 216, statY, 96, statH, 14, Colour::kPaper, Colour::kPaper,
-                                  Colour::kInk, 1);
-    makeLabel(altCard, "ALTITUDE", kF12, Colour::kInk, 1, 9, 8);
-    lv_obj_t *altVal = makeLabel(altCard, "", kF24, Colour::kInk, 0, 9, 27);
-    fitLabel(altVal, 9, 27, 80, LV_TEXT_ALIGN_LEFT);
-    alt_value_ = bindLabel(altVal, kF24, Colour::kInk, "");
-    lv_obj_t *altUnit = makeLabel(altCard, "m", kF12, Colour::kInk, 0, 0, 0);
-    fitLabel(altUnit, 59, 40, 30, LV_TEXT_ALIGN_RIGHT);
+    // Portrait Ride keeps the hero + stats + altitude visible; the map lives
+    // on the dedicated Route page after being reparented to route_clip_.
+    lv_obj_add_flag(ride_card_, LV_OBJ_FLAG_HIDDEN);
 }
 
 void LvglUi::Impl::buildRoute()
@@ -1171,43 +1195,44 @@ void LvglUi::Impl::buildRoute()
     lv_obj_set_pos(route_page_, 0, 0);
     lv_obj_set_size(route_page_, kScreenW, kScreenH);
 
-    route_card_ = makePanel(route_page_, 8, 34, 304, 154, 15, Colour::kPaper, Colour::kPaper,
-                            Colour::kInk, 1);
+    route_card_ = makePanel(route_page_, 8, 52, 224, 186, 15, Colour::kPaper, Colour::kPaper, Colour::kInk, 1);
+    lv_obj_t *routeTitle = makeLabel(route_card_, "ROUTE", kF12, Colour::kInk, 1, 12, 13);
+    route_status_pill_ = makePill(route_card_, "NO FIX", 144, 8, 70, 20, Colour::kInk, 1);
     route_clip_ = makePanel(route_card_, 6, 6, kRouteMapW, kRouteMapH, 10, Colour::kPaper, Colour::kPaper, 0, 0);
     lv_obj_set_style_clip_corner(route_clip_, true, 0);
     lv_obj_clear_flag(route_clip_, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-
-    makePill(route_card_, "ROUTE", 12, 12, 62, 18, Colour::kInk, 1);
-    route_status_pill_ = makePill(route_card_, "HDG 000\xC2\xB0", 304 - 12 - 76, 12, 76, 18, Colour::kInk, 1);
-    route_hint_ = makePill(route_card_, "SEARCHING FOR GPS", (304 - 146) / 2, 124, 146, 18, Colour::kInk, 0).box;
+    // The title and status pill sit over the top of the map.
+    lv_obj_move_foreground(routeTitle);
+    lv_obj_move_foreground(route_status_pill_.box);
+    route_hint_ = makePill(route_card_, "SEARCHING FOR GPS", 39, 80, 146, 20, Colour::kInk, 0).box;
     lv_obj_add_flag(route_hint_, LV_OBJ_FLAG_HIDDEN);
     route_hint_visible_ = false;
 
-    // Info strip (304 x 34) with three evenly aligned columns.  The 2 px
-    // bottom breathing room keeps descenders/degree rings clear of the edge.
-    lv_obj_t *strip = makePanel(route_page_, 8, 196, 304, 34, 12, Colour::kPaper, Colour::kPaper,
+    // All three route metrics remain visible below the map at a glance.
+    lv_obj_t *strip = makePanel(route_page_, 8, 244, 224, 26, 10, Colour::kPaper, Colour::kPaper,
                                 Colour::kInk, 1);
-    const int colX[3] = {0, 101, 202};
-    const int colW[3] = {101, 101, 102};
+    const int colX[3] = {4, 77, 150};
+    const int colW[3] = {70, 70, 70};
     const char *titles[3] = {"HEADING", "ALTITUDE", "TRIP"};
     lv_obj_t *titleObjs[3];
     for (int i = 0; i < 3; ++i)
     {
-        titleObjs[i] = makeLabel(strip, titles[i], kF12, Colour::kInk, 1, 0, 0);
-        fitLabel(titleObjs[i], colX[i], 1, colW[i], LV_TEXT_ALIGN_CENTER);
+        titleObjs[i] = makeLabel(strip, titles[i], kF12, Colour::kInk, 0, 0, 0);
+        fitLabel(titleObjs[i], colX[i], 2, colW[i], LV_TEXT_ALIGN_CENTER);
     }
-    makePanel(strip, 101, 9, 1, 16, 0, Colour::kInk, Colour::kInk, 0, 0);
-    makePanel(strip, 202, 9, 1, 16, 0, Colour::kInk, Colour::kInk, 0, 0);
+    makePanel(strip, 75, 4, 1, 18, 0, Colour::kInk, Colour::kInk, 0, 0);
+    makePanel(strip, 148, 4, 1, 18, 0, Colour::kInk, Colour::kInk, 0, 0);
 
-    lv_obj_t *hVal = makeLabel(strip, "--", kF14, Colour::kInk, 0, 0, 0);
-    fitLabel(hVal, colX[0], 16, colW[0], LV_TEXT_ALIGN_CENTER);
-    route_heading_ = bindLabel(hVal, kF14, Colour::kInk, "--");
-    lv_obj_t *aVal = makeLabel(strip, "--", kF14, Colour::kInk, 0, 0, 0);
-    fitLabel(aVal, colX[1], 16, colW[1], LV_TEXT_ALIGN_CENTER);
-    route_altitude_ = bindLabel(aVal, kF14, Colour::kInk, "--");
-    lv_obj_t *tVal = makeLabel(strip, "--", kF14, Colour::kInk, 0, 0, 0);
-    fitLabel(tVal, colX[2], 16, colW[2], LV_TEXT_ALIGN_CENTER);
-    route_trip_ = bindLabel(tVal, kF14, Colour::kInk, "--");
+    // Keep the units on the second line so no value is clipped in 70 px.
+    lv_obj_t *hVal = makeLabel(strip, "--", kF12, Colour::kInk, 0, 0, 0);
+    fitLabel(hVal, colX[0], 14, colW[0], LV_TEXT_ALIGN_CENTER);
+    route_heading_ = bindLabel(hVal, kF12, Colour::kInk, "--");
+    lv_obj_t *aVal = makeLabel(strip, "--", kF12, Colour::kInk, 0, 0, 0);
+    fitLabel(aVal, colX[1], 14, colW[1], LV_TEXT_ALIGN_CENTER);
+    route_altitude_ = bindLabel(aVal, kF12, Colour::kInk, "--");
+    lv_obj_t *tVal = makeLabel(strip, "--", kF12, Colour::kInk, 0, 0, 0);
+    fitLabel(tVal, colX[2], 14, colW[2], LV_TEXT_ALIGN_CENTER);
+    route_trip_ = bindLabel(tVal, kF12, Colour::kInk, "--");
 }
 
 void LvglUi::Impl::buildControl()
@@ -1216,75 +1241,55 @@ void LvglUi::Impl::buildControl()
     lv_obj_set_pos(control_page_, 0, 0);
     lv_obj_set_size(control_page_, kScreenW, kScreenH);
 
-    makeLabel(control_page_, "CONTROL", kF20, Colour::kInk, 1, 12, 31);
-    lv_obj_t *sub = makeLabel(control_page_, "SYSTEM", kF12, Colour::kInk, 2, 0, 0);
-    fitLabel(sub, 220, 36, 88, LV_TEXT_ALIGN_RIGHT);
-
-    // ---- Settings card (304 x 104) with three 28 px rows ----
-    lv_obj_t *settings = makePanel(control_page_, 8, 56, 304, 104, 15, Colour::kPaper, Colour::kPaper,
-                                   Colour::kInk, 1);
+    makeLabel(control_page_, "CONTROL", kF20, Colour::kInk, 1, 12, 52);
+    lv_obj_t *sub = makeLabel(control_page_, "UP/DN SELECT", kF12, Colour::kInk, 0, 0, 0);
+    fitLabel(sub, 118, 57, 110, LV_TEXT_ALIGN_RIGHT);
+    // Two-line list rows make the name and current value readable independently.
+    lv_obj_t *settings = makePanel(control_page_, 8, 80, 224, 192, 15, Colour::kPaper, Colour::kPaper, Colour::kInk, 1);
     const char *rowNames[3] = {"BRIGHTNESS", "AUTO-DIM", "MAP ORIENTATION"};
     for (int i = 0; i < 3; ++i)
     {
         lv_obj_t *row = makeBare(settings);
-        lv_obj_set_pos(row, 8, 8 + i * 30);
-        lv_obj_set_size(row, 288, 28);
-        lv_obj_set_style_radius(row, 10, 0);
+        lv_obj_set_pos(row, 10, 10 + i * 59);
+        lv_obj_set_size(row, 204, 52);
+        lv_obj_set_style_radius(row, 12, 0);
         lv_obj_set_style_bg_color(row, lvHex(Colour::kInk), 0);
         lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_color(row, lvHex(Colour::kInk), 0);
         lv_obj_set_style_border_opa(row, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(row, 0, 0);
+        lv_obj_set_style_border_width(row, 1, 0);
         control_rows_[i] = row;
 
-        control_indicators_[i] = makePanel(row, 0, 6, 3, 16, 1, Colour::kPaper, Colour::kPaper, 0, 0);
-        lv_obj_add_flag(control_indicators_[i], LV_OBJ_FLAG_HIDDEN);
+        control_indicators_[i] = makePanel(row, 8, 8, 4, 34, 2, Colour::kPaper, Colour::kPaper, 0, 0);
 
-        lv_obj_t *label = makeLabel(row, rowNames[i], kF14, Colour::kInk, 0, 16, 6);
-        fitLabel(label, 16, 6, 160, LV_TEXT_ALIGN_LEFT);
+        lv_obj_t *label = makeLabel(row, rowNames[i], kF14, Colour::kInk, 1, 22, 6);
+        fitLabel(label, 22, 6, 170, LV_TEXT_ALIGN_LEFT);
         control_labels_[i] = label;
 
-        lv_obj_t *val = makeLabel(row, "", kF14, Colour::kInk, 0, 0, 0);
-        fitLabel(val, 154, 6, 124, LV_TEXT_ALIGN_RIGHT);
+        lv_obj_t *val = makeLabel(row, "", kF20, Colour::kInk, 0, 22, 25);
+        fitLabel(val, 22, 25, 170, LV_TEXT_ALIGN_LEFT);
         control_value_objs_[i] = val;
-        control_values_[i] = bindLabel(val, kF14, Colour::kInk, "");
+        control_values_[i] = bindLabel(val, kF20, Colour::kInk, "");
     }
     selected_row_ = 0;
     applied_row_ = -1;
     applyRowStyles();
 
-    // ---- Key hints card (304 x 58) ----
-    lv_obj_t *hint = makePanel(control_page_, 8, 168, 304, 58, 15, Colour::kPaper, Colour::kPaper,
-                               Colour::kInk, 1);
-    struct KeyHint
-    {
-        const char *key;
-        const char *desc;
-    };
-    const KeyHint hints[3] = {{"K0", "PAGE"}, {"K1", "SELECT"}, {"K3", "CHANGE"}};
-    const int capW = 28;
-    const int capGap = 6;
-    const int descGap = 18;
-    lv_coord_t descW[3];
-    int total = 0;
+    // The selected row becomes a compact editor; saving restores the list.
+    edit_panel_ = makePanel(control_page_, 8, 80, 224, 192, 15, Colour::kInk, Colour::kInk, Colour::kInk, 0);
+    lv_obj_t *editName = makeLabel(edit_panel_, "BRIGHTNESS", kF16, Colour::kPaper, 1, 15, 20);
+    fitLabel(editName, 15, 20, 194, LV_TEXT_ALIGN_LEFT);
+    edit_label_ = bindLabel(editName, kF16, Colour::kPaper, "BRIGHTNESS");
+    lv_obj_t *editValue = makeLabel(edit_panel_, "100%", kF40, Colour::kPaper, 0, 0, 84);
+    fitLabel(editValue, 12, 84, 200, LV_TEXT_ALIGN_CENTER);
+    edit_value_ = bindLabel(editValue, kF40, Colour::kPaper, "100%");
+    lv_obj_t *editHint = makeLabel(edit_panel_, "LEFT  -     RIGHT  +", kF12, Colour::kPaper, 1, 0, 155);
+    fitLabel(editHint, 0, 155, 224, LV_TEXT_ALIGN_CENTER);
+    lv_obj_add_flag(edit_panel_, LV_OBJ_FLAG_HIDDEN);
+    edit_panel_visible_ = false;
+    control_list_visible_ = true;
     for (int i = 0; i < 3; ++i)
-    {
-        descW[i] = textWidth(hints[i].desc, kF12, 1);
-        total += capW + capGap + static_cast<int>(descW[i]);
-    }
-    total += descGap * 2;
-    int cx = (304 - total) / 2;
-    if (cx < 10)
-        cx = 10;
-    for (int i = 0; i < 3; ++i)
-    {
-        lv_obj_t *cap = makePanel(hint, cx, 18, capW, 22, 7, Colour::kInk, Colour::kInk, Colour::kInk, 0);
-        lv_obj_t *key = makeLabel(cap, hints[i].key, kF14, Colour::kPaper, 0, 0, 3);
-        fitLabel(key, 0, 3, capW, LV_TEXT_ALIGN_CENTER);
-        lv_obj_t *desc = makeLabel(hint, hints[i].desc, kF12, Colour::kInk, 1, cx + capW + capGap, 22);
-        fitLabel(desc, cx + capW + capGap, 22, static_cast<int>(descW[i]) + 6, LV_TEXT_ALIGN_LEFT);
-        cx += capW + capGap + static_cast<int>(descW[i]) + descGap;
-    }
+        lv_obj_set_style_pad_all(control_rows_[i], 0, 0);
 }
 
 void LvglUi::Impl::buildSplash()
@@ -1302,17 +1307,32 @@ void LvglUi::Impl::buildSplash()
     renderSplashArt(static_cast<uint16_t *>(splash_mem_), kSplashArtW, kSplashArtH);
     lv_obj_invalidate(canvas);
 
-    lv_obj_t *title = makeLabel(splash_layer_, "CYCLOMETER", kF24, Colour::kInk, 2, 0, 143);
-    fitLabel(title, 0, 143, kScreenW, LV_TEXT_ALIGN_CENTER);
-    lv_obj_t *sub = makeLabel(splash_layer_, "RIDE WITH CLARITY", kF12, Colour::kInk, 3, 0, 177);
-    fitLabel(sub, 0, 177, kScreenW, LV_TEXT_ALIGN_CENTER);
-
-    lv_obj_t *track = makePanel(splash_layer_, (kScreenW - kSplashBarW) / 2, 201, kSplashBarW, 4, 2,
+    lv_obj_t *title = makeLabel(splash_layer_, "CYCLOMETER", kF24, Colour::kInk, 1, 0, 117);
+    fitLabel(title, 0, 117, kScreenW, LV_TEXT_ALIGN_CENTER);
+    lv_obj_t *sub = makeLabel(splash_layer_, "RIDE WITH CLARITY", kF12, Colour::kInk, 1, 0, 151);
+    fitLabel(sub, 0, 151, kScreenW, LV_TEXT_ALIGN_CENTER);
+    lv_obj_t *track = makePanel(splash_layer_, (kScreenW - kSplashBarW) / 2, 185, kSplashBarW, 4, 2,
                                 Colour::kPaper, Colour::kPaper, Colour::kInk, 1);
     splash_bar_w_ = -1;
     // Fill lives in the 2 px content interior of the outlined 4 px track.
     splash_bar_fill_ = makePanel(track, 0, 0, 1, 2, 1, Colour::kInk, Colour::kInk, 0, 0);
     lv_obj_add_flag(splash_bar_fill_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void LvglUi::Impl::buildFooter()
+{
+    lv_obj_t *footer = makePanel(screen_, 0, kFooterY, kScreenW, kScreenH - kFooterY, 0, Colour::kPaper, Colour::kPaper, Colour::kInk, 1);
+    footer_left_ = makePanel(footer, 8, 14, 72, 28, 8, Colour::kPaper, Colour::kPaper, Colour::kInk, 1);
+    footer_right_ = makePanel(footer, 160, 14, 72, 28, 8, Colour::kPaper, Colour::kPaper, Colour::kInk, 1);
+    footer_ok_ = makePanel(footer, 84, 6, 72, 34, 9, Colour::kInk, Colour::kInk, Colour::kInk, 0);
+    lv_obj_t *leftText = makeLabel(footer_left_, "", kF12, Colour::kInk, 0, 0, 7);
+    lv_obj_t *rightText = makeLabel(footer_right_, "", kF12, Colour::kInk, 0, 0, 7);
+    lv_obj_t *okText = makeLabel(footer_ok_, "", kF12, Colour::kPaper, 0, 0, 8);
+    footer_left_text_ = bindLabel(leftText, kF12, Colour::kInk, "");
+    footer_right_text_ = bindLabel(rightText, kF12, Colour::kInk, "");
+    footer_ok_text_ = bindLabel(okText, kF12, Colour::kPaper, "");
+    for (lv_obj_t *label : {leftText, rightText, okText})
+        fitLabel(label, 0, 0, 72, LV_TEXT_ALIGN_CENTER);
 }
 
 void LvglUi::Impl::buildUi()
@@ -1321,14 +1341,16 @@ void LvglUi::Impl::buildUi()
     buildRide();
     buildRoute();
     buildControl();
+    buildFooter();
     buildSplash();
 
     lv_obj_add_flag(topbar_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(ride_page_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(route_page_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(control_page_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(lv_obj_get_parent(footer_left_), LV_OBJ_FLAG_HIDDEN);
     page_ = Page::Ride;
-    updatePageIndicators();
+    setNavigationMode(static_cast<int>(NavMode::Browse));
 }
 
 // -----------------------------------------------------------------------------
@@ -1401,6 +1423,12 @@ bool LvglUi::Impl::initialize(Platform &platform, uint16_t width, uint16_t heigh
     lv_obj_set_size(screen_, width_, height_);
 
     page_ = Page::Ride;
+    nav_mode_ = NavMode::Browse;
+    editing_ = false;
+    selected_row_ = 0;
+    applied_row_ = -1;
+    applied_settings_ = Settings{};
+    preview_settings_ = Settings{};
     splash_active_ = true;
     has_prev_model_ = false;
     has_prev_layout_ = false;
@@ -1452,6 +1480,23 @@ void LvglUi::Impl::shutdown()
     splash_layer_ = nullptr;
     splash_bar_fill_ = nullptr;
     splash_canvas_ = nullptr;
+    edit_panel_ = nullptr;
+    edit_label_.obj = nullptr;
+    edit_value_.obj = nullptr;
+    ride_pause_btn_ = nullptr;
+    ride_pause_label_.obj = nullptr;
+    ride_reset_btn_ = nullptr;
+    ride_reset_label_.obj = nullptr;
+    ride_pause_visible_ = true;
+    ride_reset_visible_ = true;
+    control_list_visible_ = true;
+    edit_panel_visible_ = false;
+    footer_left_ = nullptr;
+    footer_right_ = nullptr;
+    footer_ok_ = nullptr;
+    footer_left_text_.obj = nullptr;
+    footer_right_text_.obj = nullptr;
+    footer_ok_text_.obj = nullptr;
     speed_dot_ = nullptr;
     speed_bar_fill_ = nullptr;
     time_card_ = nullptr;
@@ -1500,8 +1545,16 @@ void LvglUi::Impl::shutdown()
     }
     platform_ = nullptr;
     splash_active_ = false;
-    has_tick_ = false;
     has_prev_model_ = false;
+    has_tick_ = false;
+    nav_mode_ = NavMode::Browse;
+    editing_ = false;
+    splash_bar_w_ = -1;
+    speed_bar_w_ = -1;
+    map_active_w_ = 0;
+    map_active_h_ = 0;
+    splash_start_ = {};
+    last_map_draw_ = {};
     last_overlay_valid_ = false;
     last_overlay_heading_up_ = false;
 }
@@ -1537,7 +1590,7 @@ void LvglUi::Impl::presentArea(const lv_area_t *area, lv_color_t *color_p)
     uint16_t *pixels = reinterpret_cast<uint16_t *>(color_p);
     if (x1 != ax1 || y1 != ay1 || x2 != ax2 || y2 != ay2)
     {
-        // LVGL only supplies in-bounds flush areas for the registered 320x240
+        // LVGL only supplies in-bounds flush areas for the registered 240x320
         // resolution; keep this guard so a malformed/out-of-range area can
         // never leak past the clamped Rect into Platform::present().
         return;
@@ -1634,6 +1687,10 @@ void LvglUi::Impl::finishSplash()
     }
     if (topbar_)
         lv_obj_clear_flag(topbar_, LV_OBJ_FLAG_HIDDEN);
+    if (footer_left_)
+        lv_obj_clear_flag(lv_obj_get_parent(footer_left_), LV_OBJ_FLAG_HIDDEN);
+    nav_mode_ = NavMode::Browse;
+    editing_ = false;
     showPage(page_);
 }
 
@@ -1656,22 +1713,23 @@ void LvglUi::Impl::showPage(Page target)
         lv_obj_clear_flag(control_page_, LV_OBJ_FLAG_HIDDEN);
     else
         lv_obj_add_flag(control_page_, LV_OBJ_FLAG_HIDDEN);
+    setNavigationMode(static_cast<int>(NavMode::Browse));
     updatePageIndicators();
-    if (target == Page::Ride || target == Page::Route)
+    if (target == Page::Route)
         prepareMapForPage(target);
+    lv_obj_move_foreground(lv_obj_get_parent(footer_left_));
 }
 
 void LvglUi::Impl::updatePageIndicators()
 {
     if (!topbar_)
         return;
-    const int start = 21 + static_cast<int>(textWidth("CYCLOMETER", kF16, kBrandLetterSpace)) + 9;
     for (int i = 0; i < 3; ++i)
     {
         if (!page_dots_[i])
             continue;
         const bool active = static_cast<int>(page_) == i;
-        const int w = active ? 12 : 4;
+        const int w = active ? 14 : 4;
         lv_obj_set_width(page_dots_[i], w);
         // Active page: solid ink bar.  Inactive: white-centred ink ring.
         lv_obj_set_style_bg_color(page_dots_[i], lvHex(active ? Colour::kInk : Colour::kPaper), 0);
@@ -1679,7 +1737,7 @@ void LvglUi::Impl::updatePageIndicators()
         lv_obj_set_style_border_width(page_dots_[i], active ? 0 : 1, 0);
         lv_obj_set_style_border_color(page_dots_[i], lvHex(Colour::kInk), 0);
         lv_obj_set_style_border_opa(page_dots_[i], LV_OPA_COVER, 0);
-        lv_obj_set_pos(page_dots_[i], start + i * 13 + (active ? 0 : 4), 16);
+        lv_obj_set_pos(page_dots_[i], 10 + i * 18 + (active ? 0 : 5), 37);
     }
 }
 
@@ -1691,19 +1749,205 @@ void LvglUi::Impl::applyRowStyles()
         if (!row)
             continue;
         const bool sel = i == selected_row_;
-        // Selected row: solid ink block, paper text and indicator.  Unselected
-        // rows stay on the paper-white settings card with ink text.
+        // Border marks the focused row without inverting the whole card.
+        // While editing, the editor covers the list instead of implying focus.
         lv_obj_set_style_bg_color(row, lvHex(sel ? Colour::kInk : Colour::kPaper), 0);
-        lv_obj_set_style_bg_opa(row, sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_set_style_border_width(row, sel ? 1 : 0, 0);
+        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(row, sel ? 2 : 1, 0);
         if (sel)
             lv_obj_clear_flag(control_indicators_[i], LV_OBJ_FLAG_HIDDEN);
         else
             lv_obj_add_flag(control_indicators_[i], LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_style_text_color(control_labels_[i], lvHex(sel ? Colour::kPaper : Colour::kInk), 0);
-        setDynColour(control_values_[i], sel ? Colour::kPaper : Colour::kInk);
+        lv_obj_set_style_text_color(control_labels_[i], lvHex(Colour::kInk), 0);
+        setDynColour(control_values_[i], Colour::kInk);
     }
     applied_row_ = selected_row_;
+}
+
+void LvglUi::Impl::applyEditStyles()
+{
+    if (!disp_ || !edit_panel_ || !control_rows_[0] || !control_rows_[0]->parent)
+        return;
+    setObjVisible(lv_obj_get_parent(control_rows_[0]), !editing_, control_list_visible_);
+    setObjVisible(edit_panel_, editing_, edit_panel_visible_);
+}
+
+void LvglUi::Impl::setNavigationMode(const int mode)
+{
+    nav_mode_ = static_cast<NavMode>(mode);
+    editing_ = nav_mode_ == NavMode::Edit;
+    applyEditStyles();
+    updateFooter();
+}
+
+void LvglUi::Impl::updateFooter()
+{
+    // Keep controls self-describing: content changes silently update hints
+    // without refreshing anything outside this frame's footer strip.
+    if (!footer_left_ || splash_active_)
+        return;
+    const ControlRow row = static_cast<ControlRow>(std::clamp(selected_row_, 0, 2));
+    const char *left = "BACK";
+    const char *right = "NEXT";
+    const char *ok = "OK";
+    if (nav_mode_ == NavMode::ResetConfirm)
+    {
+        left = "CANCEL";
+        right = "";
+        ok = "RESET";
+    }
+    else if (page_ == Page::Ride && !editing_)
+    {
+        left = "CONTROL";
+        right = "ROUTE";
+        ok = "TIMER";
+    }
+    else if (page_ == Page::Route)
+    {
+        left = "RIDE";
+        right = "CONTROL";
+        ok = "DIRECTION";
+    }
+    else if (page_ == Page::Control && !editing_)
+    {
+        left = "ROUTE";
+        right = "RIDE";
+        ok = "EDIT";
+    }
+    else if (page_ == Page::Control && editing_)
+    {
+        const bool toggle = row != ControlRow::Brightness;
+        left = toggle ? "TOGGLE" : "LESS";
+        right = toggle ? "TOGGLE" : "MORE";
+        ok = "SAVE";
+    }
+    setDynText(footer_left_text_, left);
+    setDynText(footer_right_text_, right);
+    setDynText(footer_ok_text_, ok);
+    if (right[0] == '\0')
+        lv_obj_add_flag(footer_right_, LV_OBJ_FLAG_HIDDEN);
+    else
+        lv_obj_clear_flag(footer_right_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void LvglUi::Impl::selectRow(const int delta)
+{
+    const int next = (std::clamp(selected_row_, 0, 2) + delta + 3) % 3;
+    if (selected_row_ == next)
+        return;
+    selected_row_ = next;
+    applyRowStyles();
+    updateFooter();
+}
+
+void LvglUi::Impl::beginEdit()
+{
+    const ControlRow row = static_cast<ControlRow>(std::clamp(selected_row_, 0, 2));
+    if (row == ControlRow::AutoDim || row == ControlRow::Orientation)
+    {
+        setNavigationMode(static_cast<int>(NavMode::Edit));
+        return;
+    }
+    setNavigationMode(static_cast<int>(NavMode::Edit));
+}
+
+void LvglUi::Impl::adjustValue(const int delta)
+{
+    if (selected_row_ == static_cast<int>(ControlRow::Brightness))
+    {
+        int index = 0;
+        for (size_t i = 0; i < kBrightnessLevels.size(); ++i)
+        {
+            if (kBrightnessLevels[i] == preview_settings_.brightness_percent)
+                index = static_cast<int>(i);
+        }
+        index = std::clamp(index + delta, 0, static_cast<int>(kBrightnessLevels.size()) - 1);
+        preview_settings_.brightness_percent = kBrightnessLevels[static_cast<size_t>(index)];
+    }
+    else if (selected_row_ == static_cast<int>(ControlRow::AutoDim))
+    {
+        preview_settings_.auto_dim = !preview_settings_.auto_dim;
+    }
+    else
+    {
+        preview_settings_.orientation = preview_settings_.orientation == OrientationMode::HeadingUp
+            ? OrientationMode::NorthUp : OrientationMode::HeadingUp;
+    }
+}
+
+void LvglUi::Impl::finishEdit(const bool commit)
+{
+    if (!editing_)
+        return;
+    if (!commit)
+        preview_settings_ = applied_settings_;
+    setNavigationMode(static_cast<int>(NavMode::Browse));
+}
+
+std::optional<Command> LvglUi::Impl::commitCommand()
+{
+    const ControlRow row = static_cast<ControlRow>(std::clamp(selected_row_, 0, 2));
+    const bool autoDimChanged = preview_settings_.auto_dim != applied_settings_.auto_dim;
+    Command cmd;
+    if (row == ControlRow::Brightness
+        && preview_settings_.brightness_percent != applied_settings_.brightness_percent)
+    {
+        cmd.type = CommandType::SetBrightness;
+        cmd.brightness_percent = preview_settings_.brightness_percent;
+        return cmd;
+    }
+    if (row == ControlRow::AutoDim && autoDimChanged)
+    {
+        cmd.type = CommandType::ToggleAutoDim;
+        return cmd;
+    }
+    if (row == ControlRow::Orientation
+        && preview_settings_.orientation != applied_settings_.orientation)
+    {
+        cmd.type = CommandType::ToggleOrientation;
+        return cmd;
+    }
+    return std::nullopt;
+}
+
+std::optional<Command> LvglUi::Impl::cycleOrientation(const int delta)
+{
+    if (delta == 0)
+        return std::nullopt;
+    Command cmd;
+    cmd.type = CommandType::ToggleOrientation;
+    return cmd;
+}
+
+Ui::Model LvglUi::Impl::buildRenderModel(const Ui::Model &model) const
+{
+    Ui::Model m = model;
+    if (editing_)
+        m.settings = preview_settings_;
+    return m;
+}
+
+void LvglUi::Impl::updateCommandButtons(const Model &model, const Capabilities &)
+{
+    if (!ride_pause_btn_ || !ride_reset_btn_)
+        return;
+    const bool confirm = nav_mode_ == NavMode::ResetConfirm;
+    setObjVisible(ride_pause_btn_, true, ride_pause_visible_);
+    setObjVisible(ride_reset_btn_, true, ride_reset_visible_);
+    const bool dimmed = confirm || model.timer_paused;
+    const char *pauseText = confirm ? "ESC" : (model.timer_paused ? ">" : "||");
+    const char *resetText = confirm ? "OK" : "0";
+    setDynText(ride_pause_label_, pauseText);
+    setDynText(ride_reset_label_, resetText);
+    applyInvertedBox(ride_pause_btn_, model.timer_paused && !confirm);
+    applyInvertedBox(ride_reset_btn_, confirm);
+    setDynColour(ride_pause_label_, model.timer_paused && !confirm ? Colour::kPaper : Colour::kInk);
+    setDynColour(ride_reset_label_, confirm ? Colour::kPaper : Colour::kInk);
+    setDynText(time_title_, confirm ? "RESET?" : (model.timer_paused ? "PAUSED" : "TIME"));
+    setDynColour(time_title_, dimmed ? Colour::kPaper : Colour::kInk);
+    setDynColour(time_value_, dimmed ? Colour::kPaper : Colour::kInk);
+    setObjVisible(time_dot_, model.timer_paused && !confirm, time_dot_visible_);
+    applyInvertedBox(time_card_, dimmed);
 }
 
 void LvglUi::Impl::prepareMapForPage(Page target)
@@ -1807,6 +2051,7 @@ void LvglUi::Impl::updateTopbar(const Model &model, const Capabilities &caps)
 void LvglUi::Impl::updateRide(const Model &model, const Capabilities &caps)
 {
     char buf[48];
+    updateCommandButtons(model, caps);
 
     // ---- SPEED ----
     if (caps.speed)
@@ -1873,17 +2118,6 @@ void LvglUi::Impl::updateRide(const Model &model, const Capabilities &caps)
 
     // ---- TIME ----
     const int paused = model.timer_paused ? 1 : 0;
-    if (paused != time_paused_state_)
-    {
-        time_paused_state_ = paused;
-        // Paused TIME card becomes an inverted ink block: paper PAUSED title,
-        // paper dot and paper time value, keeping the rest of the page paper.
-        applyInvertedBox(time_card_, paused != 0);
-        setDynText(time_title_, paused ? "PAUSED" : "TIME");
-        setDynColour(time_title_, paused ? Colour::kPaper : Colour::kInk);
-        setDynColour(time_value_, paused ? Colour::kPaper : Colour::kInk);
-        setObjVisible(time_dot_, paused != 0, time_dot_visible_);
-    }
     {
         const uint32_t sec = model.elapsed_seconds;
         if (sec < 3600u)
@@ -1907,7 +2141,8 @@ void LvglUi::Impl::updateRide(const Model &model, const Capabilities &caps)
                           static_cast<unsigned>((sec / 60u) % 60u), static_cast<unsigned>(sec % 60u));
         }
         setDynText(time_value_, buf);
-        setDynColour(time_value_, paused ? Colour::kPaper : Colour::kInk);
+        const bool dimmed = paused || nav_mode_ == NavMode::ResetConfirm;
+        setDynColour(time_value_, dimmed ? Colour::kPaper : Colour::kInk);
     }
 
     // ---- ALTITUDE ----
@@ -1967,6 +2202,12 @@ void LvglUi::Impl::updateRoute(const Model &model, const Capabilities &caps)
         setDynText(route_heading_, buf);
         setDynColour(route_heading_, Colour::kInk);
     }
+    else if (caps.heading)
+    {
+        std::snprintf(buf, sizeof(buf), "%03d", headingDegrees(model.heading_deg));
+        setDynText(route_heading_, buf);
+        setDynColour(route_heading_, Colour::kInk);
+    }
     else
     {
         setDynText(route_heading_, "--");
@@ -1990,11 +2231,9 @@ void LvglUi::Impl::updateRoute(const Model &model, const Capabilities &caps)
     {
         const double km = std::min(model.trip_km, 99999.0);
         if (km < 100.0)
-            std::snprintf(buf, sizeof(buf), "%.2f km", km);
-        else if (km < 1000.0)
             std::snprintf(buf, sizeof(buf), "%.1f km", km);
         else
-            std::snprintf(buf, sizeof(buf), "%.0f km", km);
+            std::snprintf(buf, sizeof(buf), "%.0f km", std::min(km, 9999.0));
         setDynText(route_trip_, buf);
         setDynColour(route_trip_, Colour::kInk);
     }
@@ -2010,12 +2249,21 @@ void LvglUi::Impl::updateControl(const Model &model)
     if (applied_row_ != selected_row_)
         applyRowStyles();
     char buf[24];
-    int brightness = static_cast<int>(model.settings.brightness_percent);
+    const Settings &settings = editing_ ? preview_settings_ : model.settings;
+    int brightness = static_cast<int>(settings.brightness_percent);
     brightness = std::max(0, std::min(100, brightness));
     std::snprintf(buf, sizeof(buf), "%d%%", brightness);
     setDynText(control_values_[0], buf);
-    setDynText(control_values_[1], model.settings.auto_dim ? "ON" : "OFF");
-    setDynText(control_values_[2], model.settings.orientation == OrientationMode::HeadingUp ? "HEADING UP" : "NORTH UP");
+    setDynText(control_values_[1], settings.auto_dim ? "ON" : "OFF");
+    setDynText(control_values_[2], settings.orientation == OrientationMode::HeadingUp ? "HEADING UP" : "NORTH UP");
+    if (editing_)
+    {
+        static constexpr const char *kNames[3] = {"BRIGHTNESS", "AUTO-DIM", "MAP ORIENTATION"};
+        setDynText(edit_label_, kNames[selected_row_]);
+        setDynFont(edit_value_, selected_row_ == 2 ? kF24 : kF40);
+        setDynText(edit_value_, selected_row_ == 0 ? buf : (selected_row_ == 1 ? (settings.auto_dim ? "ON" : "OFF")
+            : (settings.orientation == OrientationMode::HeadingUp ? "HEADING UP" : "NORTH UP")));
+    }
 }
 
 // -----------------------------------------------------------------------------
@@ -2122,7 +2370,7 @@ void LvglUi::Impl::updateAll(const Model &model, std::chrono::steady_clock::time
     updateRoute(model, caps);
     updateControl(model);
     detectMapChanges(model);
-    if (page_ == Page::Ride || page_ == Page::Route)
+    if (page_ == Page::Route)
         updateMap(now, model);
 }
 
@@ -2135,6 +2383,20 @@ void LvglUi::Impl::update(const Model &model)
         return;
     advanceTick();
     const auto now = std::chrono::steady_clock::now();
+    if (!splash_active_)
+    {
+        if (editing_)
+        {
+            applied_settings_ = model.settings;
+        }
+        else if (model.settings.brightness_percent != applied_settings_.brightness_percent
+                 || model.settings.auto_dim != applied_settings_.auto_dim
+                 || model.settings.orientation != applied_settings_.orientation)
+        {
+            applied_settings_ = model.settings;
+            preview_settings_ = model.settings;
+        }
+    }
     if (splash_active_)
         updateSplashProgress(now);
     if (splash_active_)
@@ -2142,7 +2404,8 @@ void LvglUi::Impl::update(const Model &model)
         renderNow();
         return;
     }
-    updateAll(model, now);
+    const Model render_model = buildRenderModel(model);
+    updateAll(render_model, now);
     renderNow();
 }
 
@@ -2154,68 +2417,87 @@ std::optional<Command> LvglUi::Impl::handleInput(const InputEvent &event)
         return std::nullopt;
     const bool isShort = event.type == KeyEventType::ShortPress;
     const bool isLong = event.type == KeyEventType::LongPress;
+    if (event.key != Key::Key0 && event.key != Key::Key2 && event.key != Key::Key3
+        && event.key != Key::Key4 && event.key != Key::Key5)
+        return std::nullopt;
+    // Physical directions: P00/Key3 up, P03/Key2 down, P02/Key5 left,
+    // P05/Key0 right and P01/Key4 center.  Up/right mean "more/next" in an
+    // editor; left/right switch top-level pages outside the editor.
+    const bool up = event.key == Key::Key3;
+    const bool down = event.key == Key::Key2;
+    const bool left = event.key == Key::Key5;
+    const bool right = event.key == Key::Key0;
+    const bool ok = event.key == Key::Key4;
 
     if (splash_active_)
     {
-        if (isShort && (event.key == Key::Key0 || event.key == Key::Key1 || event.key == Key::Key3))
+        if (isShort && !ok)
             finishSplash();
         return std::nullopt;
     }
 
-    auto makeCommand = [](CommandType type) -> std::optional<Command>
+    if (isLong)
     {
-        Command cmd;
-        cmd.type = type;
-        return cmd;
-    };
-
-    switch (event.key)
-    {
-    case Key::Key0:
-        if (isShort)
-        {
-            if (page_ == Page::Ride)
-                showPage(Page::Route);
-            else if (page_ == Page::Route)
-                showPage(Page::Control);
-            else
-                showPage(Page::Ride);
-        }
-        return std::nullopt;
-
-    case Key::Key1:
-        if (isShort)
-        {
-            if (page_ == Page::Control)
-            {
-                selected_row_ = (selected_row_ + 1) % 3;
-                applyRowStyles();
-                return std::nullopt;
-            }
-            return makeCommand(CommandType::ToggleOrientation);
-        }
-        return std::nullopt;
-
-    case Key::Key3:
-        if (page_ == Page::Control)
-        {
-            if (!isShort && !isLong)
-                return std::nullopt;
-            if (selected_row_ == 0)
-                return makeCommand(CommandType::CycleBrightness);
-            if (selected_row_ == 1)
-                return makeCommand(CommandType::ToggleAutoDim);
-            return makeCommand(CommandType::ToggleOrientation);
-        }
-        if (isShort)
-            return makeCommand(CommandType::ToggleTimer);
-        if (isLong)
-            return makeCommand(CommandType::ResetTimer);
-        return std::nullopt;
-
-    default:
+        if (nav_mode_ != NavMode::Browse || page_ != Page::Ride || !ok)
+            return std::nullopt;
+        setNavigationMode(static_cast<int>(NavMode::ResetConfirm));
         return std::nullopt;
     }
+    if (!isShort)
+        return std::nullopt;
+    if (nav_mode_ == NavMode::ResetConfirm)
+    {
+        setNavigationMode(static_cast<int>(NavMode::Browse));
+        if (ok)
+            return Command{CommandType::ResetTimer};
+        return std::nullopt;
+    }
+    if (nav_mode_ == NavMode::Edit)
+    {
+        if (ok)
+        {
+            const auto command = commitCommand();
+            finishEdit(true);
+            return command;
+        }
+        adjustValue((up || right) ? 1 : -1);
+        return std::nullopt;
+    }
+    if (left)
+    {
+        if (page_ == Page::Ride)
+            showPage(Page::Control);
+        else if (page_ == Page::Route)
+            showPage(Page::Ride);
+        else
+            showPage(Page::Route);
+        return std::nullopt;
+    }
+    if (right)
+    {
+        if (page_ == Page::Ride)
+            showPage(Page::Route);
+        else if (page_ == Page::Route)
+            showPage(Page::Control);
+        else
+            showPage(Page::Ride);
+        return std::nullopt;
+    }
+    if (page_ == Page::Control)
+    {
+        if (up)
+            selectRow(-1);
+        else if (down)
+            selectRow(1);
+        else
+            beginEdit();
+        return std::nullopt;
+    }
+    if (up || down)
+        return std::nullopt;
+    if (page_ == Page::Ride)
+        return Command{CommandType::ToggleTimer};
+    return cycleOrientation(1);
 }
 
 // =============================================================================

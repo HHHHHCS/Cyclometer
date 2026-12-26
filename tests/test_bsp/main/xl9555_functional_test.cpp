@@ -33,7 +33,7 @@ namespace
 
 constexpr uint16_t kLcdResetMask = (uint16_t)(1u << 6);  /* P06 -> LCD_RST */
 constexpr uint16_t kSlcdPwrMask = (uint16_t)(1u << 11);  /* P13, NC on this board */
-constexpr uint16_t kKeyMask = (uint16_t)0x003F;          /* P00..P05 */
+constexpr uint16_t kKeyMask = (uint16_t)0x002F;          /* P00..P03, P05; P04 is grounded common */
 
 } // namespace
 
@@ -89,7 +89,7 @@ extern "C" void xl9555FunctionalTestRun(void)
     fflush(stdout);
 
     printf("\n===== KEY POLLING (40 s) -- press KEY0..KEY5 =====\n");
-    printf("KEY0=P05 KEY1=P04 KEY2=P03 KEY3=P00 KEY4=P01 KEY5=P02 (active low)\n");
+    printf("P00=KEY3 P01=KEY4 P02=KEY5 P03=KEY2 P05=KEY0; P04=GND common (active low)\n");
     fflush(stdout);
 
     uint16_t last = input;

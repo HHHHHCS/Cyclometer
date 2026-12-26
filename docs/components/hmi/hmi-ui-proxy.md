@@ -20,7 +20,7 @@ UiProxy.run(): InputDriver.read()*<=8 -> View.handleInput() -> applyCommand() ->
 - `start(screen,input,width,height)` 校验尺寸和屏幕状态；创建新 `UiStore` 与 `std::make_unique<Ui::LvglUi>()`，初始化视图，订阅 `NavigationStateService` 与 `OdoTripService`（回调只捕获 `weak_ptr<UiStore>`），订阅后立即取一次最新值。任一订阅失败会退订并清理。
 - `UiStore`：持有 `latest_navigation_`、`latest_ride_`、`settings_`、`track_points_` 和秒表。导航更新时，只在 `position_valid`、坐标有限且不同时接近 `(0,0)` 时追加轨迹；与上一点按近似平面距离计算，小于 1.5 m 忽略，达到 256 点丢最旧。所有跨线程访问都由 `mutex_` 保护，`buildModel()` 在锁内拷贝。
 - `run()` 最多消费 8 个输入事件；每个 `Ui::InputEvent` 交给 `view_->handleInput()`，非空 `Command` 交给 `applyCommand()`。然后 `buildModel()`、在锁外 `view_->update(model)`，并返回 `ok`、`input_activity`、`brightness_percent`、`auto_dim_enabled`。
-- `Ui::Settings` 默认值：亮度 100、自动调光关、方向 HeadingUp。命令副作用：亮度按 `{40,60,80,100}` 循环；切换自动调光/方向/秒表；重置秒表。秒表用 `steady_clock`，暂停期间时间不增长，恢复时累计暂停时长；Reset 回到运行态并清零。
+- `Ui::Settings` 默认值：亮度 100、自动调光关、方向 HeadingUp。命令副作用：`CycleBrightness` 保持旧接口按 `{40,60,80,100}` 循环；竖屏编辑提交 `SetBrightness`（仅接受 40/60/80/100 目标值）；切换自动调光/方向/秒表；重置秒表。秒表用 `steady_clock`，暂停期间时间不增长，恢复时累计暂停时长；Reset 回到运行态并清零。
 - `Platform`：`present()` 转发 `ScreenDriver::present()`；`allocateBuffer()` 先尝试 `MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT`，失败回退 `MALLOC_CAP_8BIT`，`freeBuffer()` 用 `heap_caps_free()`。`fetchMapOverlay()` 在位置/尺寸无效时返回空；要求设置方向为 HeadingUp、请求 heading_up 且 `store.headingValid()` 才请求 heading-up；仅当响应 `road_overlay_state==READY`、格式 `BITMAP_1BPP_VIEW`、宽高非零且 payload 足够时才返回 `state=1`，`overlay.heading_up` 取服务返回的 `orientation_mode`。
 - 生命周期：`stop()` 置运行位 false → 退订 → `view.shutdown()` → `store_.reset()` → 清空依赖；`run()` 每次用局部 `shared_ptr<UiStore>` 保证整轮存活。重新 `start()` 创建新 store，旧回调的 weak_ptr 不能命中新会话。
 

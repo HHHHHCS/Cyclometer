@@ -24,11 +24,10 @@ extern "C" {
  * pair, so pins owned by other callers stay untouched. */
 
 /* Port-0 pins reserved for other owners and never driven as outputs or latched
- * by this layer: P0.0..P0.5 are the key-input driver's active-low keys and P0.7
- * is unassigned. xl9555_configure_output() and xl9555_write() refuse any of
- * these bits, so a caller can never turn a key pin into an output or clobber the
- * shared port-0 direction word. */
-#define XL9555_PORT0_KEY_INPUT_MASK ((uint16_t)0x003Fu) /* P0.0..P0.5 keys */
+ * by this layer: P0.0..P0.3 and P0.5 are the active-low key inputs (P0.4 is
+ * grounded on the current board); P0.7 is unassigned. Refuse these bits here,
+ * including the grounded P0.4 so a caller cannot turn it into an output. */
+#define XL9555_PORT0_KEY_INPUT_MASK ((uint16_t)0x002Fu) /* P0.0..3, P0.5 */
 #define XL9555_PORT0_RESERVED_MASK  ((uint16_t)0x00BFu) /* P0.0..P0.5 + P0.7 */
 
 typedef struct Xl9555Handle Xl9555Handle_t;

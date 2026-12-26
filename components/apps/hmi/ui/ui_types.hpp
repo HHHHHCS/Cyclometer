@@ -20,8 +20,8 @@ struct Model {
   double trip_km = 0.0; double odometer_km = 0.0; uint32_t elapsed_seconds = 0;
   Settings settings; std::vector<TrackPoint> track;
 };
-enum class CommandType : uint8_t { None, CycleBrightness, ToggleAutoDim, ToggleOrientation, ToggleTimer, ResetTimer };
-struct Command { CommandType type = CommandType::None; };
+enum class CommandType : uint8_t { None, CycleBrightness, SetBrightness, ToggleAutoDim, ToggleOrientation, ToggleTimer, ResetTimer };
+struct Command { CommandType type = CommandType::None; uint8_t brightness_percent = 0; };
 struct MapOverlayRequest { uint16_t width_px=0; uint16_t height_px=0; double latitude=0.0; double longitude=0.0; bool position_valid=false; bool heading_up=false; float heading_deg=0.0f; };
 struct MapOverlay { uint8_t state=0; uint16_t width_px=0; uint16_t height_px=0; std::vector<uint8_t> pixels; bool heading_up = false; }; // state 0 empty, 1 ready 1bpp rows
 class Platform {

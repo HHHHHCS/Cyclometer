@@ -2,21 +2,22 @@
 
 #include "ui_types.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
-// Host implementation of Hmi::Ui::Platform.  It owns a 320x240 RGB565 frame
+// Host implementation of Hmi::Ui::Platform.  It owns a 240x320 RGB565 frame
 // buffer and implements large UI buffers with malloc/free.  The optional 1bpp
 // map overlay is a deterministic synthetic street pattern used only to exercise
 // and preview the real overlay drawing path.
 class PreviewPlatform final : public Hmi::Ui::Platform
 {
 public:
-    static constexpr int kWidth = 320;
-    static constexpr int kHeight = 240;
+    static constexpr int kWidth = 240;
+    static constexpr int kHeight = 320;
 
     bool present(const Hmi::Ui::Rect &area, const uint16_t *rgb565_pixels) override;
     void *allocateBuffer(size_t bytes) override;
@@ -41,6 +42,7 @@ public:
     uint64_t allocatedBytes() const { return allocated_bytes_; }
     uint64_t peakAllocatedBytes() const { return peak_alloc_bytes_; }
     uint64_t bytesStillAllocated() const { return live_bytes_; }
+    void clearFramebuffer() { std::fill(fb_.begin(), fb_.end(), 0); }
 
     bool writePpm(const std::string &path) const;
 

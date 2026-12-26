@@ -99,7 +99,7 @@ Hmi::Ui::MapOverlay makeSyntheticOverlay(const Hmi::Ui::MapOverlayRequest &req, 
     ov.pixels.assign(rowBytes * static_cast<size_t>(h), 0);
     const bool up = headingUp;
 
-    // Three gently curving east-west streets.
+    // Portrait: a lengthwise arterial plus shorter curved cross streets.
     struct Sweep
     {
         double base;
@@ -111,9 +111,9 @@ Hmi::Ui::MapOverlay makeSyntheticOverlay(const Hmi::Ui::MapOverlayRequest &req, 
         double thickness;
     };
     const Sweep sweeps[] = {
-        {0.66, -0.34, 0.028, 0.4, 1.10, 40, 2.0},
-        {0.24, 0.10, 0.030, 1.8, 0.90, 32, 1.0},
-        {0.86, -0.08, 0.022, 2.7, 1.30, 28, 1.0},
+        {0.28, -0.085, 0.023, 0.4, 0.93, 40, 2.0},
+        {0.69, 0.055, 0.016, 1.8, 0.72, 32, 1.0},
+        {0.89, -0.04, 0.014, 2.7, 0.65, 28, 1.0},
     };
     for (const Sweep &sw : sweeps)
     {

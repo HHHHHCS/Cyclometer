@@ -15,7 +15,7 @@ UiProxy（调用方）── 只依赖 ──> Ui::View / Ui::Platform / Ui::Mod
 
 - `Ui::View`：`initialize(Platform&, width, height)`、`update(const Model&)`、`handleInput(const InputEvent&) -> optional<Command>`、`shutdown()`。View 只读 Model、返回 Command；副作用由调用方应用。
 - `Ui::Platform`：`present(Rect, uint16_t* rgb565)`、`allocateBuffer()`/`freeBuffer()`、`fetchMapOverlay(MapOverlayRequest)`。由 `UiProxy` 实现，View 不直接调用显示/堆/地图服务。
-- 数据契约：`Rect` 为半开区间；`Key` 为 Key0..Key5/None；`KeyEventType` 保留 Press/ShortPress/LongPress；`Model` 包含速度、航向、位置/时钟/高度有效位、fix、计时、里程、设置与轨迹；`Settings` 为亮度、自动调光、方向；`CommandType` 为亮度循环/自动调光/方向/秒表切换/重置。
+- 数据契约：`Rect` 为半开区间；`Key` 为 Key0..Key5/None；`KeyEventType` 保留 Press/ShortPress/LongPress；`Model` 包含速度、航向、位置/时钟/高度有效位、fix、计时、里程、设置与轨迹；`Settings` 为亮度、自动调光、方向；`Command` 带 `CommandType` 与可选的 `brightness_percent` 目标值；`CommandType` 为亮度循环/设置亮度/自动调光/方向/秒表切换/重置。
 - `MapOverlayRequest` 带视口宽高、中心经纬度、`position_valid`、`heading_up`、`heading_deg`；`MapOverlay` 的 `state` 为 0 空/1 就绪，`pixels` 为 1bpp 行位图，`heading_up` 表示服务实际返回的方向。
 - `ui_types.hpp` 不包含 LVGL 头文件，保持调用方无需了解渲染器；`lvgl` 隐藏所有 LVGL 类型与内存细节。
 
@@ -32,7 +32,7 @@ UiProxy（调用方）── 只依赖 ──> Ui::View / Ui::Platform / Ui::Mod
 - `Rect` 必须保持半开区间 `[x1,x2)×[y1,y2)`；`present()` 的像素是主机序 RGB565。`MapOverlay` `state=0` 表示空，`state=1` 才表示 1bpp 就绪，`heading_up` 必须复制实际响应方向。
 - `Model` 的有效位必须来自上游：`position_valid`、`heading_valid`、`clock_valid`、`altitude_valid`、`ride_valid` 不得由 View 推断成真；UI 只决定如何显示无效/降级状态。
 - 调用方负责串行化 `View` 和 `Platform` 的使用；View 不承诺线程安全。View 的初始化失败后必须能安全 `shutdown()`；内存通过 `Platform` 分配/释放。
-- 新增页面/控件优先复用现有黑白高对比样式与固定 320×240 布局，不改变 `ui_types` 的公共语义来偷渡业务状态。
+- 新增页面/控件优先复用现有黑白高对比样式与固定 240×320 竖屏布局，不改变 `ui_types` 的公共语义来偷渡业务状态。
 
 ## 使用说明
 

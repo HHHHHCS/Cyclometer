@@ -7,7 +7,7 @@
 namespace Hmi::Ui
 {
 /**
- * LVGL 8.4 implementation of the full-colour 320x240 cycling computer HMI.
+ * LVGL 8.4 implementation of the 240x320 portrait monochrome cycling HMI.
  *
  * The header deliberately hides every LVGL type; callers only use the Ui::View
  * contract.  All LVGL, PSRAM and drawing details live in lvgl_ui.cpp.

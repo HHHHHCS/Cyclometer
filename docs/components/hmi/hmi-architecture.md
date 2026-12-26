@@ -54,8 +54,8 @@ InputDriver::read ─> Ui::InputEvent ─> LvglUi::handleInput ─> optional<Com
 `UiProxy::run()`：
 
 1. 最多取出 8 个输入事件，逐个 `view.handleInput`，把返回的非空 `Command` 应用到
-   `UiStore`（亮度的 `40→60→80→100→40`、ToggleAutoDim、ToggleOrientation、
-   ToggleTimer、ResetTimer），每条写
+   `UiStore`（旧 CycleBrightness 的 `40→60→80→100→40`、竖屏编辑的
+   SetBrightness、ToggleAutoDim、ToggleOrientation、ToggleTimer、ResetTimer），每条写
    `PLATFORM_LOGI("hmi_proxy", "command=<name> value=<before>-><after>")`。
 2. `store.buildModel()` 后在锁外调用 `view.update(model)`；flush 沿
    `Platform::present -> ScreenDriver::present -> display_dev_draw_bitmap` 输出真正的
@@ -125,8 +125,8 @@ MALLOC_CAP_8BIT)`，失败回退 `MALLOC_CAP_8BIT`；`freeBuffer` 使用 `heap_c
 
 ## 背光策略
 
-- 默认用户亮度 **100%**（高亮日光优先），UI 在可选集合 `{40, 60, 80, 100}` 中
-  循环；输出钳制 0..100。
+- 默认用户亮度 **100%**（高亮日光优先），竖屏编辑在可选集合 `{40, 60, 80, 100}`
+  中按左右键限幅选择并一次性提交；旧 CycleBrightness 仍保留循环语义；输出钳制 0..100。
 - 设置中的 auto-dim 默认 **OFF**；用户在 CONTROL 页开启且
   `InputDriver::initialize()` 成功时才有效。任意有效按键事件
   （Press/ShortPress/LongPress）刷新空闲计时；20s 无输入后降至 **50%**，但不
@@ -148,6 +148,9 @@ MALLOC_CAP_8BIT)`，失败回退 `MALLOC_CAP_8BIT`；`freeBuffer` 使用 `heap_c
 - ST7789 面板保持正常显示极性、关闭硬件反色（`esp_lcd_panel_invert_color(..., false)`）：
   HMI 的 paper 白是 RGB565 `0xFFFF`、ink 黑是 `0x0000`，面板必须把前者显示为白底、
   后者显示为黑字/黑块。不要把该调用改成 `true`，否则整屏成为负像（黑底白字）。
+- 竖屏默认使用 `ST7789_WIDTH=240`、`ST7789_HEIGHT=320`，由 `ST7789_SWAP_XY`、
+  `ST7789_MIRROR_X`、`ST7789_MIRROR_Y` 三个编译宏选择安装方向；改动后必须上板确认
+  首屏方向，因为不同面板安装方向和 MADCTL 组合不能只靠主机预览验证。
 - `esp_lcd_panel_io_tx_color()` / `esp_lcd_panel_draw_bitmap()` 只负责把颜色传输
   入队，函数返回时 DMA 仍可能读取行缓冲。`st7789.c` 在创建 panel IO 后用
   `StaticSemaphore_t` + `xSemaphoreCreateBinaryStatic()` 创建完成信号量，并调用

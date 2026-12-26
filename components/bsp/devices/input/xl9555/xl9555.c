@@ -332,14 +332,15 @@ uint8_t xl9555_input_get_default_dev_addr(void)
     return (uint8_t)XL9555_INPUT_DEFAULT_ADDR;
 }
 
-/* New-board XL9555 port-0 key map (authoritative board map):
- *   P00 KEY3, P01 KEY4, P02 KEY5, P03 KEY2, P04 KEY1, P05 KEY0.
- * Keys are active-low inputs. The table order is the logical key index used
+/* Five switch contacts on the current board:
+ *   P00 KEY3 (left), P01 KEY4 (reserved), P02 KEY5 (confirm),
+ *   P03 KEY2 (reserved), P05 KEY0 (right).
+ * Keys are active-low inputs; P04 is grounded on the five-way switch's
+ * common pin and is never sampled. The table order is the key index used
  * by the scan state (bit position), while xl9555_port0_mask is the physical
  * expander bit, so the scrambled P00..P05 order stays explicit here. */
 static const InputKeyAttribute_t g_input_key_attr_list[] = {
     { .key_id = INPUT_KEY_0, .xl9555_port0_mask = (uint16_t)(1u << 5) },
-    { .key_id = INPUT_KEY_1, .xl9555_port0_mask = (uint16_t)(1u << 4) },
     { .key_id = INPUT_KEY_2, .xl9555_port0_mask = (uint16_t)(1u << 3) },
     { .key_id = INPUT_KEY_3, .xl9555_port0_mask = (uint16_t)(1u << 0) },
     { .key_id = INPUT_KEY_4, .xl9555_port0_mask = (uint16_t)(1u << 1) },
@@ -619,10 +620,9 @@ static void inputLogInitReadback(void)
     }
 
     g_input_state.diag_last_raw_key_mask =
-        (uint16_t)(input & XL9555_PORT0_KEY_INPUT_MASK);
+        (uint16_t)(input & inputXl9555Port0KeyMask());
     g_input_state.diag_last_physical_pressed_mask =
-        (uint8_t)(~g_input_state.diag_last_raw_key_mask
-                  & XL9555_PORT0_KEY_INPUT_MASK);
+        (uint8_t)(~input & inputXl9555Port0KeyMask());
     g_input_state.diag_last_logical_pressed_mask =
         inputConvertToPressedMask(input);
     g_input_state.diag_seen = 1;
@@ -640,7 +640,7 @@ static void inputLogKeyTransition(const uint16_t raw_input,
                                   const uint8_t logical_pressed_mask)
 {
     const uint16_t raw_key_mask =
-        (uint16_t)(raw_input & XL9555_PORT0_KEY_INPUT_MASK);
+        (uint16_t)(raw_input & inputXl9555Port0KeyMask());
 
     if (g_input_state.diag_seen != 0
         && raw_key_mask == g_input_state.diag_last_raw_key_mask
@@ -692,9 +692,9 @@ static int inputScanKeys(const uint8_t emit_events)
     const uint8_t current_pressed_mask = inputConvertToPressedMask(xl9555_input);
 #if XL9555_INPUT_FIELD_DIAGNOSTICS
     const uint16_t raw_key_mask =
-        (uint16_t)(xl9555_input & XL9555_PORT0_KEY_INPUT_MASK);
+        (uint16_t)(xl9555_input & inputXl9555Port0KeyMask());
     const uint8_t physical_pressed_mask =
-        (uint8_t)(~raw_key_mask & XL9555_PORT0_KEY_INPUT_MASK);
+        (uint8_t)(~raw_key_mask & inputXl9555Port0KeyMask());
 
     inputLogKeyTransition(xl9555_input, physical_pressed_mask, current_pressed_mask);
 #endif

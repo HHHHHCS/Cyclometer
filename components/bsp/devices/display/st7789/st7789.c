@@ -25,10 +25,25 @@
 #define LOG_TAG ("disp_lcd")
 #endif
 
+/* Installation orientation: edit only these three values to fit the panel
+ * rotation. Swap selects landscape and its pixel coordinates; mirror axes are
+ * in the logical (post-swap) frame. All combinations retain 320x240 landscape
+ * and 240x320 portrait. The portrait default must be checked on the panel. */
+#ifndef ST7789_SWAP_XY
+#define ST7789_SWAP_XY false
+#endif
+#ifndef ST7789_MIRROR_X
+#define ST7789_MIRROR_X false
+#endif
+#ifndef ST7789_MIRROR_Y
+#define ST7789_MIRROR_Y false
+#endif
+
 enum
 {
-    ST7789_WIDTH = 320,
-    ST7789_HEIGHT = 240,
+    /* Logical framebuffer dimensions for the portrait default above. */
+    ST7789_WIDTH = 240,
+    ST7789_HEIGHT = 320,
     ST7789_LINE_CHUNK = 20,
 
     ST7789_SPI_HOST = SPI3_HOST,
@@ -198,8 +213,8 @@ static int st7789SubmitColorAndWait(const uint16_t x_start,
 }
 
 /* Configure the display-owned XL9555 direction bits as outputs through the
- * layer. The key-input driver shares port-0 (P00..P05 are its active-low
- * inputs), so the conflict check plus the layer's reserved-mask guard keep its
+ * layer. The key-input driver shares port-0 (P00..P03/P05 are its active-low
+ * inputs, P04 is grounded), so the conflict check plus the layer's reserved-mask guard keep its
  * direction word intact on every board. */
 static int st7789Xl9555ConfigurePins(
     Xl9555Handle_t *xl9555,
@@ -491,8 +506,8 @@ static int st7789PanelRuntimeStart(void)
          * with black ink instead of a negative (black-based) image. */
         || esp_lcd_panel_invert_color(g_st7789_state.panel_handle, false) != ESP_OK
         || esp_lcd_panel_disp_on_off(g_st7789_state.panel_handle, true) != ESP_OK
-        || esp_lcd_panel_swap_xy(g_st7789_state.panel_handle, true) != ESP_OK
-        || esp_lcd_panel_mirror(g_st7789_state.panel_handle, true, false) != ESP_OK)
+        || esp_lcd_panel_swap_xy(g_st7789_state.panel_handle, ST7789_SWAP_XY) != ESP_OK
+        || esp_lcd_panel_mirror(g_st7789_state.panel_handle, ST7789_MIRROR_X, ST7789_MIRROR_Y) != ESP_OK)
     {
         PLATFORM_LOGE(LOG_TAG, "Failed to initialize st7789 panel runtime.");
         return 2;

@@ -5,7 +5,7 @@ Reproduce from a clean tree (CMake/ninja build dirs are recreated as needed):
 
     python3 tests/hmi_ui_preview/render_previews.py --clean
 
-Default PNG output: /mnt/d/workspace/ai_agent_ws/deepseek_harness/hmi_previews
+Default PNG output: /mnt/d/workspace/ai_agent_ws/deepseek_harness/hmi_previews_portrait
 (WSL).  Override with --out-dir.  The LVGL heap defaults to 128 KiB; pass
 --mem-kb 64 for the low-memory check (CMake cache variable
 HMI_PREVIEW_LV_MEM_KB).  This project is standalone and is never part of the
@@ -23,7 +23,7 @@ from pathlib import Path
 
 from PIL import Image
 
-WSL_DEFAULT_OUT = "/mnt/d/workspace/ai_agent_ws/deepseek_harness/hmi_previews"
+WSL_DEFAULT_OUT = "/mnt/d/workspace/ai_agent_ws/deepseek_harness/hmi_previews_portrait"
 
 
 def find_cmake() -> str:
@@ -86,7 +86,7 @@ def main() -> int:
         png = png_dir / (ppm.stem + ".png")
         with Image.open(ppm) as im:
             rgb = im.convert("RGB")
-            if rgb.size != (320, 240):
+            if rgb.size != (240, 320):
                 raise SystemExit(f"unexpected frame size {rgb.size} in {ppm}")
             # The theme is strictly ink + paper.  Text/rounded-edge antialiasing
             # may be neutral gray, but no pixel may carry chroma (R==G==B).

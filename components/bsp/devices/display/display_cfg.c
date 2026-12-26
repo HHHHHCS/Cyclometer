@@ -36,11 +36,11 @@ static const DisplayXl9555Attribute_t g_display_xl9555_attr_list[] = {
     {
         /* New board: LCD reset moved to XL9555 port-0 P06. */
         .lcd_reset_mask = 1u << 6,
-        /* 1 = input. P00..P05 keys are inputs owned by the key-input driver;
-         * the display only checks that its own bit does not collide with them,
-         * so the key-mask derived direction byte in input/default.c stays in
-         * sync with this shared word. */
-        .port0_config = 0x3F,
+        /* 1 = input. P00..P03 and P05 are scanned inputs; P04 is the grounded
+         * common of the five-way switch. The display only checks that its own
+         * bit does not collide with these inputs; P04 stays protected by the
+         * reserved mask in xl9555.h. */
+        .port0_config = 0x2F,
     },
 };
 

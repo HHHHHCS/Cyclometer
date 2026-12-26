@@ -155,6 +155,21 @@ class UiStore
             return std::make_pair(before, after);
         }
 
+        std::pair<uint8_t, uint8_t> setBrightness(const uint8_t percent)
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            const uint8_t before = settings_.brightness_percent;
+            for (const uint8_t level : kBrightnessLevels)
+            {
+                if (percent == level)
+                {
+                    settings_.brightness_percent = percent;
+                    break;
+                }
+            }
+            return std::make_pair(before, settings_.brightness_percent);
+        }
+
         std::pair<bool, bool> toggleAutoDim()
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -621,6 +636,15 @@ class UiProxy::Impl
                     const auto change = store.cycleBrightness();
                     PLATFORM_LOGI(kUiProxyLogTag,
                                   "command=CycleBrightness value=%u->%u",
+                                  static_cast<unsigned int>(change.first),
+                                  static_cast<unsigned int>(change.second));
+                    break;
+                }
+                case Ui::CommandType::SetBrightness:
+                {
+                    const auto change = store.setBrightness(command.brightness_percent);
+                    PLATFORM_LOGI(kUiProxyLogTag,
+                                  "command=SetBrightness value=%u->%u",
                                   static_cast<unsigned int>(change.first),
                                   static_cast<unsigned int>(change.second));
                     break;
